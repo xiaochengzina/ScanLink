@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@color/white">
 
     <LinearLayout
         android:id="@+id/screen_welcome"
@@ -10,7 +11,8 @@
         android:background="@color/brand"
         android:gravity="center"
         android:orientation="vertical"
-        android:padding="32dp">
+        android:padding="32dp"
+        android:visibility="gone">
 
         <ImageView
             android:layout_width="132dp"
@@ -53,118 +55,149 @@
     </LinearLayout>
 
     <LinearLayout
-        android:id="@+id/screen_home"
+        android:id="@+id/screen_scan"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/page"
-        android:orientation="vertical"
-        android:visibility="gone">
+        android:orientation="vertical">
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@color/white"
+            android:layout_height="56dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:padding="16dp">
+            android:paddingStart="18dp"
+            android:paddingEnd="14dp">
 
             <ImageView
                 android:id="@+id/dot"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
-                android:contentDescription="@string/status_connected"
+                android:contentDescription="@string/status_disconnected"
                 android:src="@drawable/ic_wifi"
                 android:tint="@color/gray" />
 
             <TextView
-                android:id="@+id/tv_pc"
+                android:id="@+id/tv_status"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="@string/app_name"
+                android:text="@string/status_disconnected"
                 android:textColor="@color/ink"
+                android:textSize="19sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/btn_gallery"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="@string/gallery"
+                android:focusable="true"
+                android:padding="5dp"
+                android:src="@drawable/ic_image"
+                android:tint="@color/ink" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginHorizontal="16dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_panel">
+
+            <com.journeyapps.barcodescanner.DecoratedBarcodeView
+                android:id="@+id/barcode_view"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_margin="30dp" />
+
+            <ImageView
+                android:layout_width="250dp"
+                android:layout_height="190dp"
+                android:layout_gravity="center"
+                android:contentDescription="@string/scan_now"
+                android:src="@drawable/viewfinder_corners" />
+
+            <TextView
+                android:id="@+id/tv_result"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="24dp"
+                android:background="@drawable/bg_pill_green"
+                android:drawablePadding="8dp"
+                android:drawableStart="@drawable/ic_check_circle"
+                android:ellipsize="middle"
+                android:gravity="center"
+                android:maxWidth="280dp"
+                android:paddingHorizontal="22dp"
+                android:paddingVertical="11dp"
+                android:singleLine="true"
+                android:textColor="@color/white"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="82dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="18dp">
+
+            <ImageView
+                android:id="@+id/btn_keyboard"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/bg_ghost_round"
+                android:clickable="true"
+                android:contentDescription="@string/manual_entry"
+                android:focusable="true"
+                android:padding="11dp"
+                android:src="@drawable/ic_keyboard"
+                android:tint="@color/ink" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/btn_exit"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:background="@drawable/bg_pill_white_stroke"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:minWidth="190dp"
+                android:paddingHorizontal="30dp"
+                android:text="@string/close"
+                android:textColor="@color/brand"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/btn_manual"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="?attr/selectableItemBackground"
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+
+            <ImageView
+                android:id="@+id/btn_torch"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/bg_ghost_round"
                 android:clickable="true"
+                android:contentDescription="@string/torch"
                 android:focusable="true"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="8dp"
-                android:text="@string/manual_ip"
-                android:textColor="@color/brand"
-                android:textSize="14sp" />
+                android:padding="11dp"
+                android:src="@drawable/ic_flashlight"
+                android:tint="@color/ink" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/tv_status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:padding="18dp"
-            android:text="@string/status_disconnected"
-            android:textColor="@color/muted"
-            android:textSize="15sp" />
-
-        <Space
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-
-        <TextView
-            android:id="@+id/btn_scan"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="28dp"
-            android:background="@drawable/bg_pill_brand"
-            android:clickable="true"
-            android:drawablePadding="10dp"
-            android:drawableStart="@drawable/ic_scan_line"
-            android:drawableTint="@color/white"
-            android:focusable="true"
-            android:gravity="center"
-            android:paddingVertical="20dp"
-            android:text="@string/scan_now"
-            android:textColor="@color/white"
-            android:textSize="18sp"
-            android:textStyle="bold" />
-
-        <Space
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-
-        <TextView
-            android:id="@+id/tv_last"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:paddingHorizontal="24dp"
-            android:textColor="@color/muted"
-            android:textSize="14sp" />
-
-        <TextView
-            android:id="@+id/btn_repair"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginBottom="18dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:drawablePadding="6dp"
-            android:drawableStart="@drawable/ic_unlink"
-            android:drawableTint="@color/muted"
-            android:focusable="true"
-            android:gravity="center"
-            android:padding="12dp"
-            android:text="@string/repair"
-            android:textColor="@color/muted"
-            android:textSize="14sp" />
     </LinearLayout>
 </FrameLayout>

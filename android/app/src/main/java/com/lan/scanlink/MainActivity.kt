@@ -1,7 +1,9 @@
 package com.lan.scanlink
 
-import android.content.Context
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -10,87 +12,221 @@ import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.view.KeyEvent
 import android.view.View
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import com.google.zxing.ResultPoint
+import com.journeyapps.barcodescanner.BarcodeCallback
+import com.journeyapps.barcodescanner.BarcodeResult
+import com.journeyapps.barcodescanner.DecoratedBarcodeView
 import org.json.JSONObject
 import java.net.URLDecoder
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
     private lateinit var store: PairStore
+    private lateinit var scanner: DecoratedBarcodeView
+    private lateinit var pill: TextView
+    private lateinit var statusText: TextView
     private val executor = Executors.newSingleThreadExecutor()
-    private val main = Handler(Looper.getMainLooper())
+    private val ui = Handler(Looper.getMainLooper())
     private var endpoint: Endpoint? = null
     private var sid: String? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var heartbeat: Runnable? = null
     private var connecting = false
+    private var pairingMode = false
+    private var torchOn = false
+    private var busy = false
 
-    private val scanLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val data = result.data ?: return@registerForActivityResult
-        val code = data.getStringExtra("code") ?: return@registerForActivityResult
-        if (code.startsWith(PAIR_PREFIX)) {
-            if (applyPairing(code)) {
-                toast(getString(R.string.paired_ok))
-                refresh()
-                connectAsync()
-            } else {
-                toast(getString(R.string.bad_pair_code))
-            }
-        } else {
-            sendCode(code, data.getStringExtra("src") ?: "camera")
+    private val callback = object : BarcodeCallback {
+        override fun barcodeResult(result: BarcodeResult) = handleCode(result.text, "camera")
+        override fun possibleResultPoints(points: MutableList<ResultPoint>) = Unit
+    }
+
+    private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val bitmap = try {
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+        } catch (error: Exception) {
+            null
         }
+        val code = bitmap?.let { NetClient.decodeBitmap(it) }
+        bitmap?.recycle()
+        if (code != null) handleCode(code, "image") else toast(getString(R.string.no_code_in_image))
+    }
+
+    private val requestCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) maybeResumeScanner() else toast(getString(R.string.need_camera))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.statusBarColor = getColor(R.color.white)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+            .isAppearanceLightStatusBars = true
         setContentView(R.layout.activity_main)
         store = PairStore(this)
-        findViewById<View>(R.id.btn_start).setOnClickListener { scanLauncher.launch(android.content.Intent(this, ScanActivity::class.java)) }
-        findViewById<View>(R.id.btn_scan).setOnClickListener { scanLauncher.launch(android.content.Intent(this, ScanActivity::class.java)) }
-        findViewById<View>(R.id.btn_repair).setOnClickListener { confirmUnpair() }
-        findViewById<View>(R.id.btn_manual).setOnClickListener { askManualIp() }
+        scanner = findViewById(R.id.barcode_view)
+        pill = findViewById(R.id.tv_result)
+        statusText = findViewById(R.id.tv_status)
+        for (name in arrayOf("zxing_viewfinder_view", "zxing_status_view")) {
+            val id = resources.getIdentifier(name, "id", packageName)
+            if (id != 0) findViewById<View?>(id)?.visibility = View.GONE
+        }
+        scanner.decodeContinuous(callback)
+        findViewById<View>(R.id.btn_start).setOnClickListener { pairingMode = true; render() }
+        findViewById<View>(R.id.btn_gallery).setOnClickListener {
+            pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+        findViewById<View>(R.id.btn_keyboard).setOnClickListener { askManual() }
+        findViewById<View>(R.id.btn_exit).setOnClickListener { finishAffinity() }
+        findViewById<View>(R.id.btn_torch).setOnClickListener {
+            torchOn = !torchOn
+            if (torchOn) scanner.setTorchOn() else scanner.setTorchOff()
+        }
+        statusText.setOnClickListener { openStatusMenu() }
+    }
+
+    private fun scannerShown(): Boolean = store.paired || pairingMode
+
+    private fun render() {
+        val showScan = scannerShown()
+        findViewById<View>(R.id.screen_welcome).visibility = if (showScan) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.screen_scan).visibility = if (showScan) View.VISIBLE else View.GONE
+        val connected = endpoint != null && sid != null
+        findViewById<ImageView>(R.id.dot).imageTintList = ColorStateList.valueOf(
+            getColor(if (connected) R.color.ok_green else R.color.gray)
+        )
+        statusText.text = when {
+            !store.paired -> getString(R.string.status_aim_pair)
+            connected -> getString(R.string.status_connected_short, store.pcName.ifEmpty { endpoint?.name ?: "" })
+            else -> getString(R.string.status_disconnected)
+        }
+        if (showScan) maybeResumeScanner() else scanner.pause()
+    }
+
+    private fun hasCamera(): Boolean =
+        checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    private fun maybeResumeScanner() {
+        if (!scannerShown()) return
+        if (hasCamera()) scanner.resume() else requestCamera.launch(Manifest.permission.CAMERA)
     }
 
     override fun onResume() {
         super.onResume()
-        refresh()
-        if (store.paired && sid == null) connectAsync()
-        startHeartbeat()
+        render()
+        if (store.paired && sid == null && !connecting) connectAsync()
+        if (store.paired) startHeartbeat()
     }
 
     override fun onPause() {
+        scanner.pause()
         stopHeartbeat()
         releaseMulticast()
         super.onPause()
     }
 
-    private fun refresh() {
-        val paired = store.paired
-        findViewById<View>(R.id.screen_welcome).visibility = if (paired) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.screen_home).visibility = if (paired) View.VISIBLE else View.GONE
-        findViewById<TextView>(R.id.tv_pc).text = store.pcName.ifEmpty { getString(R.string.app_name) }
-        if (!paired) return
-        val ep = endpoint
-        val connected = ep != null && sid != null
-        findViewById<TextView>(R.id.tv_status).text = when {
-            !connected -> getString(R.string.status_disconnected)
-            else -> getString(R.string.status_connected, ep!!.name, ep.ip)
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        scanner.onKeyDown(keyCode, event) || super.onKeyDown(keyCode, event)
+
+    private fun handleCode(code: String, src: String) {
+        if (!store.paired) {
+            if (applyPairing(code)) {
+                pairingMode = false
+                toast(getString(R.string.paired_ok))
+                render()
+                connectAsync()
+            } else {
+                flashPill(getString(R.string.bad_pair_code), ok = false, holdMs = 1400)
+            }
+            return
         }
-        findViewById<ImageView>(R.id.dot).imageTintList = ColorStateList.valueOf(
-            getColor(if (connected) R.color.ok_green else R.color.gray)
-        )
+        sendCode(code, src)
+    }
+
+    private fun sendCode(code: String, src: String) {
+        if (busy) return
+        busy = true
+        scanner.pause()
+        showPill(code, ok = true)
+        executor.execute {
+            var sent = false
+            val ep = endpoint
+            val current = sid
+            if (ep != null && current != null) {
+                sent = NetClient.scan(ep, current, code, src) != null
+            }
+            if (!sent) {
+                val retry = ladder()
+                if (retry != null) {
+                    endpoint = retry.first
+                    sid = retry.second
+                    sent = NetClient.scan(retry.first, retry.second, code, src) != null
+                }
+            }
+            ui.post {
+                if (sent) {
+                    feedback()
+                    hidePill(700)
+                } else {
+                    showPill(getString(R.string.send_failed_short) + "  " + code, ok = false)
+                    hidePill(1500)
+                }
+                render()
+            }
+        }
+    }
+
+    private fun hidePill(delayMs: Long) {
+        ui.postDelayed({
+            pill.visibility = View.GONE
+            busy = false
+            maybeResumeScanner()
+        }, delayMs)
+    }
+
+    private fun flashPill(text: String, ok: Boolean, holdMs: Long) {
+        showPill(text, ok)
+        hidePill(holdMs)
+    }
+
+    private fun showPill(text: String, ok: Boolean) {
+        pill.text = text
+        pill.setBackgroundResource(if (ok) R.drawable.bg_pill_green else R.drawable.bg_pill_red)
+        if (ok) {
+            pill.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_check_circle, 0, 0, 0)
+        } else {
+            pill.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0)
+        }
+        pill.visibility = View.VISIBLE
+    }
+
+    private fun feedback() {
+        try {
+            (getSystemService(AUDIO_SERVICE) as AudioManager).playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
+        } catch (ignored: Exception) {
+        }
+        try {
+            (getSystemService(VIBRATOR_SERVICE) as Vibrator)
+                .vibrate(VibrationEffect.createOneShot(60, VibrationEffect.DEFAULT_AMPLITUDE))
+        } catch (ignored: Exception) {
+        }
     }
 
     private fun acquireMulticast() {
         if (multicastLock?.isHeld == true) return
-        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val wifi = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
         multicastLock = wifi.createMulticastLock("scanlink").apply { setReferenceCounted(false) }
         try {
             multicastLock?.acquire()
@@ -130,10 +266,9 @@ class MainActivity : AppCompatActivity() {
     private fun connectAsync() {
         if (connecting || !store.paired) return
         connecting = true
-        findViewById<TextView>(R.id.tv_status).text = getString(R.string.status_connecting)
         executor.execute {
             val result = ladder()
-            main.post {
+            ui.post {
                 connecting = false
                 if (result == null) {
                     endpoint = null
@@ -142,51 +277,8 @@ class MainActivity : AppCompatActivity() {
                     endpoint = result.first
                     sid = result.second
                 }
-                refresh()
+                render()
             }
-        }
-    }
-
-    private fun sendCode(code: String, src: String) {
-        findViewById<TextView>(R.id.tv_last).text = getString(R.string.sending, code)
-        executor.execute {
-            var sent = false
-            val ep = endpoint
-            val current = sid
-            if (ep != null && current != null) {
-                sent = NetClient.scan(ep, current, code, src) != null
-            }
-            if (!sent) {
-                val retry = ladder()
-                if (retry != null) {
-                    endpoint = retry.first
-                    sid = retry.second
-                    sent = NetClient.scan(retry.first, retry.second, code, src) != null
-                }
-            }
-            main.post {
-                if (sent) {
-                    findViewById<TextView>(R.id.tv_last).text = getString(R.string.sent, code)
-                    feedback()
-                } else {
-                    findViewById<TextView>(R.id.tv_last).text = getString(R.string.send_failed, code)
-                    toast(getString(R.string.send_failed_short))
-                }
-                refresh()
-            }
-        }
-    }
-
-    private fun feedback() {
-        try {
-            (getSystemService(Context.AUDIO_SERVICE) as AudioManager)
-                .playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
-        } catch (ignored: Exception) {
-        }
-        try {
-            val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-            vibrator.vibrate(VibrationEffect.createOneShot(60, VibrationEffect.DEFAULT_AMPLITUDE))
-        } catch (ignored: Exception) {
         }
     }
 
@@ -199,10 +291,11 @@ class MainActivity : AppCompatActivity() {
                 if (ep != null && current != null) {
                     executor.execute {
                         val alive = NetClient.heartbeat(ep, current)
-                        main.post {
+                        ui.post {
                             if (!alive) {
-                                sid = null
                                 endpoint = null
+                                sid = null
+                                render()
                                 connectAsync()
                             }
                         }
@@ -210,15 +303,15 @@ class MainActivity : AppCompatActivity() {
                 } else if (store.paired && !connecting) {
                     connectAsync()
                 }
-                main.postDelayed(this, 5000)
+                ui.postDelayed(this, 5000)
             }
         }
         heartbeat = task
-        main.postDelayed(task, 5000)
+        ui.postDelayed(task, 5000)
     }
 
     private fun stopHeartbeat() {
-        heartbeat?.let { main.removeCallbacks(it) }
+        heartbeat?.let { ui.removeCallbacks(it) }
         heartbeat = null
     }
 
@@ -235,6 +328,19 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    private fun openStatusMenu() {
+        val options = if (store.paired) {
+            arrayOf(getString(R.string.manual_title), getString(R.string.repair))
+        } else {
+            arrayOf(getString(R.string.manual_title))
+        }
+        AlertDialog.Builder(this)
+            .setItems(options) { _, which ->
+                if (options[which] == getString(R.string.manual_title)) askManualIp() else confirmUnpair()
+            }
+            .show()
+    }
+
     private fun confirmUnpair() {
         AlertDialog.Builder(this)
             .setTitle(R.string.unpair_title)
@@ -245,7 +351,8 @@ class MainActivity : AppCompatActivity() {
                 store.clear()
                 endpoint = null
                 sid = null
-                refresh()
+                pairingMode = false
+                render()
             }
             .show()
     }
@@ -265,11 +372,22 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun askManual() {
+        val input = EditText(this)
+        input.hint = getString(R.string.manual_code_hint)
+        input.isSingleLine = true
+        AlertDialog.Builder(this)
+            .setTitle(R.string.manual_entry)
+            .setView(input)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val code = input.text.toString().trim()
+                if (code.isNotEmpty()) handleCode(code, "manual")
+            }
+            .show()
+    }
+
     private fun deviceName(): String = Build.MODEL.takeIf { it.isNotEmpty() } ?: "Android"
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
-
-    companion object {
-        private const val PAIR_PREFIX = "scanlink://pair?"
-    }
 }
