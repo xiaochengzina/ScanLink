@@ -168,7 +168,7 @@
                 android:layout_weight="1" />
 
             <TextView
-                android:id="@+id/btn_exit"
+                android:id="@+id/btn_clear"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:background="@drawable/bg_pill_white_stroke"
@@ -177,7 +177,7 @@
                 android:gravity="center"
                 android:minWidth="190dp"
                 android:paddingHorizontal="30dp"
-                android:text="@string/close"
+                android:text="@string/clear"
                 android:textColor="@color/brand"
                 android:textSize="16sp"
                 android:textStyle="bold" />

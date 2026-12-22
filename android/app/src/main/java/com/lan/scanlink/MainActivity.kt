@@ -45,7 +45,8 @@ class MainActivity : AppCompatActivity() {
     private var connecting = false
     private var pairingMode = false
     private var torchOn = false
-    private var busy = false
+    private var sending = false
+    private var lockedCode: String? = null
 
     private val callback = object : BarcodeCallback {
         override fun barcodeResult(result: BarcodeResult) = handleCode(result.text, "camera")
@@ -89,7 +90,7 @@ class MainActivity : AppCompatActivity() {
             pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
         findViewById<View>(R.id.btn_keyboard).setOnClickListener { askManual() }
-        findViewById<View>(R.id.btn_exit).setOnClickListener { finishAffinity() }
+        findViewById<View>(R.id.btn_clear).setOnClickListener { clearResult() }
         findViewById<View>(R.id.btn_torch).setOnClickListener {
             torchOn = !torchOn
             if (torchOn) scanner.setTorchOn() else scanner.setTorchOff()
@@ -148,18 +149,17 @@ class MainActivity : AppCompatActivity() {
                 render()
                 connectAsync()
             } else {
-                flashPill(getString(R.string.bad_pair_code), ok = false, holdMs = 1400)
+                flashPill(getString(R.string.bad_pair_code), ok = false)
             }
             return
         }
+        if (code == lockedCode) return
+        if (sending) return
         sendCode(code, src)
     }
 
     private fun sendCode(code: String, src: String) {
-        if (busy) return
-        busy = true
-        scanner.pause()
-        showPill(code, ok = true)
+        sending = true
         executor.execute {
             var sent = false
             val ep = endpoint
@@ -176,29 +176,26 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             ui.post {
+                sending = false
                 if (sent) {
+                    lockedCode = code
+                    showPill(code, ok = true)
                     feedback()
-                    hidePill(700)
                 } else {
                     showPill(getString(R.string.send_failed_short) + "  " + code, ok = false)
-                    hidePill(1500)
                 }
                 render()
             }
         }
     }
 
-    private fun hidePill(delayMs: Long) {
-        ui.postDelayed({
-            pill.visibility = View.GONE
-            busy = false
-            maybeResumeScanner()
-        }, delayMs)
+    private fun clearResult() {
+        lockedCode = null
+        pill.visibility = View.GONE
     }
 
-    private fun flashPill(text: String, ok: Boolean, holdMs: Long) {
+    private fun flashPill(text: String, ok: Boolean) {
         showPill(text, ok)
-        hidePill(holdMs)
     }
 
     private fun showPill(text: String, ok: Boolean) {
@@ -352,6 +349,10 @@ class MainActivity : AppCompatActivity() {
                 endpoint = null
                 sid = null
                 pairingMode = false
+                lockedCode = null
+                pill.visibility = View.GONE
+                lockedCode = null
+                pill.visibility = View.GONE
                 render()
             }
             .show()
