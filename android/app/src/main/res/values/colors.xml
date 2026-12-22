@@ -10,8 +10,15 @@
     <color name="ok_green">#2E9E5B</color>
     <color name="bad_red">#D64545</color>
 
-    <color name="zxing_viewfinder_mask">#99000000</color>
-    <color name="zxing_viewfinder_laser">#FFFFFF</color>
+    <!-- measured from the reference mockup -->
+    <color name="panel_dark">#5F5E5A</color>
+    <color name="pill_green">#56B55B</color>
+    <color name="bracket">#D6D5D1</color>
+    <color name="ghost_bg">#F7F7F7</color>
+    <color name="line">#ECECEC</color>
+
+    <color name="zxing_viewfinder_mask">#00000000</color>
+    <color name="zxing_viewfinder_laser">#00000000</color>
     <color name="zxing_possible_result_points">#E96235</color>
     <color name="zxing_result_view">#33E96235</color>
     <color name="zxing_status_text">#FFFFFF</color>

@@ -25,5 +25,8 @@
     <string name="torch">闪光灯</string>
     <string name="gallery">相册选图</string>
     <string name="close">关闭</string>
+    <string name="scan_title">扫码输入</string>
+    <string name="manual_entry">手动输入</string>
+    <string name="manual_code_hint">直接输入条码内容</string>
     <string name="need_camera">需要相机权限才能扫码</string>
 </resources>
