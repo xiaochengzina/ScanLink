@@ -9,6 +9,7 @@ pc/*.egg-info/
 android/**/build/
 android/.gradle/
 android/local.properties
+android/keystore.properties
 *.jks
 *.keystore
 
