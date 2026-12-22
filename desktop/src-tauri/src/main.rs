@@ -74,7 +74,11 @@ fn status(state: State<'_, Arc<Runtime>>) -> Value {
     let mut info = state.cfg.info();
     info["ip"] = json!(state.ip);
     info["port"] = json!(state.port);
-    info["devices_detail"] = json!(state.cfg.cfg.lock().unwrap().devices.values().cloned().count());
+    info["device_list"] = json!(
+        state.cfg.cfg.lock().unwrap().devices.iter()
+            .map(|(id, d)| json!({"device_id": id, "name": d.name}))
+            .collect::<Vec<Value>>()
+    );
     info["online"] = json!(state.cfg.online());
     info["scans"] = json!(state.cfg.scans.load(Ordering::SeqCst));
     info["last"] = match state.cfg.last.lock().unwrap().as_ref() {
