@@ -8,18 +8,24 @@ mod store;
 
 use std::net::UdpSocket;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tauri::{Emitter, Manager, State};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindowBuilder};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+
+const WINDOW: &str = "main";
 
 struct Runtime {
     cfg: Arc<engine::Engine>,
     stop: Arc<AtomicBool>,
     ip: String,
     port: u16,
+    tray_autostart: std::sync::Mutex<Option<CheckMenuItem<tauri::Wry>>>,
 }
 
 fn lan_ip() -> String {
@@ -62,16 +68,159 @@ fn qr_svg(text: &str) -> String {
     )
 }
 
+fn start_services(runtime: &Arc<Runtime>) {
+    let port = runtime.port;
+    let udp_payload = {
+        let cfg = runtime.cfg.cfg.lock().unwrap();
+        json!({"svc": proto::SVC, "v": proto::V, "name": cfg.pc_name, "ip": runtime.ip, "port": port})
+    };
+    {
+        let engine = runtime.cfg.clone();
+        let stop = runtime.stop.clone();
+        thread::spawn(move || {
+            if let Err(err) = engine::serve_http(engine, port, stop) {
+                eprintln!("http server stopped: {err}");
+            }
+        });
+    }
+    {
+        let stop = runtime.stop.clone();
+        thread::spawn(move || {
+            if let Err(err) = engine::serve_udp(udp_payload, port, stop) {
+                eprintln!("udp responder stopped: {err}");
+            }
+        });
+    }
+}
+
+fn install_scan_hook(runtime: &Arc<Runtime>, emitter: &AppHandle) {
+    let cb_engine = runtime.cfg.clone();
+    let app = emitter.clone();
+    *runtime.cfg.on_scan.lock().unwrap() = Some(Box::new(move |code: &str, src: &str, device: &str| {
+        let (typing, enter, whitelist) = {
+            let cfg = cb_engine.cfg.lock().unwrap();
+            (cfg.typing_enabled, cfg.enter_suffix, cfg.focus_whitelist.clone())
+        };
+        let focused = gate::foreground_process();
+        let mut units = 0usize;
+        let mut copied = false;
+        let routed = match (typing, gate::allowed(&whitelist, &focused)) {
+            (false, _) => "disabled",
+            (true, true) => {
+                units = keytype::type_text(code, enter);
+                "typed"
+            }
+            (true, false) => {
+                copied = gate::copy_to_clipboard(code);
+                "clipboard"
+            }
+        };
+        *cb_engine.delivery.lock().unwrap() = Some(json!({
+            "route": routed, "focused": focused, "copied": copied, "whitelist": whitelist,
+        }));
+        let _ = app.emit(
+            "scan",
+            json!({"code": code, "src": src, "device": device,
+                   "typed": units, "route": routed, "focused": focused, "copied": copied}),
+        );
+    }));
+}
+
+/// Rebuilds the window if it was destroyed, otherwise just focuses it.
+fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    let built = WebviewWindowBuilder::new(app, WINDOW, tauri::WebviewUrl::App("index.html".into()))
+        .title("ScanLink")
+        .inner_size(1060.0, 860.0)
+        .min_inner_size(900.0, 700.0)
+        .center()
+        .visible(true)
+        .build();
+    if let Ok(window) = built {
+        attach_close_handler(app, &window);
+        let _ = window.set_focus();
+    }
+}
+
+/// Closing the window tears down the WebView2 processes but keeps the service alive.
+fn attach_close_handler(app: &AppHandle, window: &tauri::WebviewWindow) {
+    let killer = app.clone();
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            let app = killer.clone();
+            thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(150));
+                if let Some(win) = app.get_webview_window(WINDOW) {
+                    let _ = win.destroy();
+                }
+            });
+        }
+    });
+}
+
+fn build_tray(app: &AppHandle, runtime: &Arc<Runtime>) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "打开主界面", true, None::<&str>)?;
+    let autostart = CheckMenuItem::with_id(app, "autostart", "开机自动启动", true, true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出 ScanLink", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[&open, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
+    )?;
+    *runtime.tray_autostart.lock().unwrap() = Some(autostart.clone());
+    let toggler = autostart.clone();
+
+    let mut builder = TrayIconBuilder::with_id("scanlink-tray")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .tooltip("ScanLink · 局域网扫码桥")
+        .on_menu_event(move |app, event| match event.id.as_ref() {
+            "open" => show_main_window(app),
+            "autostart" => {
+                let enabled = !app.autolaunch().is_enabled().unwrap_or(false);
+                let ok = match enabled {
+                    true => app.autolaunch().enable().is_ok(),
+                    false => app.autolaunch().disable().is_ok(),
+                };
+                let _ = toggler.set_checked(ok && enabled);
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    let _ = autostart.set_checked(app.autolaunch().is_enabled().unwrap_or(false));
+    Ok(())
+}
+
 #[tauri::command]
 fn pair_payload(state: State<'_, Arc<Runtime>>) -> Value {
     let cfg = state.cfg.cfg.lock().unwrap();
     let payload = proto::pair_qr(&cfg.pc_name, &state.ip, state.port, &cfg.secret);
-    let qr = qr_svg(&payload);
-    json!({"payload": payload, "svg": qr, "ip": state.ip, "port": state.port, "name": cfg.pc_name})
+    json!({"payload": payload, "svg": qr_svg(&payload), "ip": state.ip,
+           "port": state.port, "name": cfg.pc_name})
 }
 
 #[tauri::command]
-fn status(state: State<'_, Arc<Runtime>>) -> Value {
+fn status(app: AppHandle, state: State<'_, Arc<Runtime>>) -> Value {
     let mut info = state.cfg.info();
     info["ip"] = json!(state.ip);
     info["port"] = json!(state.port);
@@ -82,6 +231,8 @@ fn status(state: State<'_, Arc<Runtime>>) -> Value {
     );
     info["online"] = json!(state.cfg.online());
     info["scans"] = json!(state.cfg.scans.load(Ordering::SeqCst));
+    info["window_open"] = json!(app.get_webview_window(WINDOW).is_some());
+    info["autostart"] = json!(app.autolaunch().is_enabled().unwrap_or(false));
     info["last"] = match state.cfg.last.lock().unwrap().as_ref() {
         Some(last) => json!({"code": last.code, "src": last.src, "device": last.device}),
         None => Value::Null,
@@ -91,6 +242,19 @@ fn status(state: State<'_, Arc<Runtime>>) -> Value {
         None => Value::Null,
     };
     info
+}
+
+#[tauri::command]
+fn set_flags(state: State<'_, Arc<Runtime>>, typing: Option<bool>, enter: Option<bool>) -> Value {
+    let mut cfg = state.cfg.cfg.lock().unwrap();
+    if let Some(value) = typing {
+        cfg.typing_enabled = value;
+    }
+    if let Some(value) = enter {
+        cfg.enter_suffix = value;
+    }
+    store::save(&cfg);
+    json!({"typing_enabled": cfg.typing_enabled, "enter_suffix": cfg.enter_suffix})
 }
 
 #[tauri::command]
@@ -106,16 +270,30 @@ fn set_whitelist(state: State<'_, Arc<Runtime>>, rules: Vec<String>) -> Value {
 }
 
 #[tauri::command]
-fn set_flags(state: State<'_, Arc<Runtime>>, typing: Option<bool>, enter: Option<bool>) -> Value {
-    let mut cfg = state.cfg.cfg.lock().unwrap();
-    if let Some(value) = typing {
-        cfg.typing_enabled = value;
+fn set_autostart(app: AppHandle, state: State<'_, Arc<Runtime>>, enabled: bool) -> Value {
+    let result = match enabled {
+        true => app.autolaunch().enable(),
+        false => app.autolaunch().disable(),
+    };
+    if let Some(item) = state.tray_autostart.lock().unwrap().as_ref() {
+        let _ = item.set_checked(enabled && result.is_ok());
     }
-    if let Some(value) = enter {
-        cfg.enter_suffix = value;
+    json!({"ok": result.is_ok(), "autostart": app.autolaunch().is_enabled().unwrap_or(false)})
+}
+
+#[tauri::command]
+fn hide_to_tray(app: AppHandle) -> Value {
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        let _ = window.hide();
+        let app = app.clone();
+        thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            if let Some(win) = app.get_webview_window(WINDOW) {
+                let _ = win.destroy();
+            }
+        });
     }
-    store::save(&cfg);
-    json!({"typing_enabled": cfg.typing_enabled, "enter_suffix": cfg.enter_suffix})
+    json!({"ok": true})
 }
 
 #[tauri::command]
@@ -157,31 +335,19 @@ fn run_headless() {
             let _ = std::io::stdout().flush();
         }));
     }
-    let stop = Arc::new(AtomicBool::new(false));
-    {
-        let eng = engine.clone();
-        let s = stop.clone();
-        thread::spawn(move || {
-            if let Err(err) = engine::serve_http(eng, port, s) {
-                eprintln!("http server stopped: {err}");
-            }
-        });
-    }
-    {
-        let name = engine.cfg.lock().unwrap().pc_name.clone();
-        let s = stop.clone();
-        let udp = json!({"svc": proto::SVC, "v": proto::V, "name": name, "ip": ip, "port": port});
-        thread::spawn(move || {
-            if let Err(err) = engine::serve_udp(udp, port, s) {
-                eprintln!("udp responder stopped: {err}");
-            }
-        });
-    }
+    let runtime = Arc::new(Runtime {
+        cfg: engine,
+        stop: Arc::new(AtomicBool::new(false)),
+        ip,
+        port,
+        tray_autostart: std::sync::Mutex::new(None),
+    });
+    start_services(&runtime);
     let svg = qr_svg(&payload);
     if !svg.is_empty() {
         let _ = std::fs::write(store::config_path().join("pair-qr.svg"), svg);
     }
-    println!("ScanLink headless on {ip}:{port}");
+    println!("ScanLink headless on {}:{}", runtime.ip, runtime.port);
     println!("pairing payload: {payload}");
     println!("pairing QR svg:  {}", store::config_path().join("pair-qr.svg").display());
     println!("Ctrl+C to stop.");
@@ -191,93 +357,49 @@ fn run_headless() {
 }
 
 fn main() {
-    if std::env::args().any(|arg| arg == "--quiet") {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--quiet") {
         run_headless();
         return;
     }
+    let start_hidden = args.iter().any(|a| a == "--tray");
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .setup(|app| {
-            let handle = app.handle().clone();
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--tray"])))
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            show_main_window(&app.clone());
+        }))
+        .setup(move |app| {
             let cfg = store::load();
-            let port = proto::PORT;
-            let ip = lan_ip();
             let runtime = Arc::new(Runtime {
                 cfg: engine::Engine::new(cfg),
                 stop: Arc::new(AtomicBool::new(false)),
-                ip: ip.clone(),
-                port,
+                ip: lan_ip(),
+                port: proto::PORT,
+                tray_autostart: std::sync::Mutex::new(None),
             });
-
-            {
-                let emitter = handle.clone();
-                let cb_engine = runtime.cfg.clone();
-                *runtime.cfg.on_scan.lock().unwrap() = Some(Box::new(move |code: &str, src: &str, device: &str| {
-                    let (typing, enter, whitelist) = {
-                        let cfg = cb_engine.cfg.lock().unwrap();
-                        (cfg.typing_enabled, cfg.enter_suffix, cfg.focus_whitelist.clone())
-                    };
-                    let focused = gate::foreground_process();
-                    let mut units = 0usize;
-                    let mut copied = false;
-                    let routed = match (typing, gate::allowed(&whitelist, &focused)) {
-                        (false, _) => "disabled",
-                        (true, true) => {
-                            units = keytype::type_text(code, enter);
-                            "typed"
-                        }
-                        (true, false) => {
-                            copied = gate::copy_to_clipboard(code);
-                            "clipboard"
-                        }
-                    };
-                    *cb_engine.delivery.lock().unwrap() = Some(json!({
-                        "route": routed,
-                        "focused": focused,
-                        "copied": copied,
-                        "whitelist": whitelist,
-                    }));
-                    let _ = emitter.emit(
-                        "scan",
-                        json!({"code": code, "src": src, "device": device,
-                               "typed": units, "route": routed,
-                               "focused": focused, "copied": copied}),
-                    );
-                }));
-            }
-
-            let udp_payload = json!({"svc": proto::SVC, "v": proto::V, "name": runtime.cfg.cfg.lock().unwrap().pc_name, "ip": ip, "port": port});
-            {
-                let stop = runtime.stop.clone();
-                let engine = runtime.cfg.clone();
-                thread::spawn(move || {
-                    if let Err(err) = engine::serve_http(engine, port, stop.clone()) {
-                        eprintln!("http server stopped: {err}");
-                    }
-                });
-            }
-            {
-                let stop = runtime.stop.clone();
-                thread::spawn(move || {
-                    if let Err(err) = engine::serve_udp(udp_payload, port, stop) {
-                        eprintln!("udp responder stopped: {err}");
-                    }
-                });
-            }
-
+            install_scan_hook(&runtime, app.handle());
+            start_services(&runtime);
+            build_tray(app.handle(), &runtime)?;
             app.manage(runtime);
+            if !start_hidden {
+                show_main_window(&app.handle().clone());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            pair_payload, status, set_flags, set_whitelist, unpair
+            pair_payload, status, set_flags, set_whitelist, set_autostart, hide_to_tray, unpair
         ])
         .build(tauri::generate_context!())
         .expect("error while building scanlink")
-        .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
-                if let Some(state) = app.try_state::<Arc<Runtime>>() {
-                    state.stop.store(true, Ordering::Relaxed);
+        .run(|_app, event| match event {
+            // Losing the last window must not stop the service; only tray "quit" does.
+            RunEvent::ExitRequested { code, api, .. } => {
+                if code.is_none() {
+                    api.prevent_exit();
                 }
             }
+            _ => {}
         });
 }

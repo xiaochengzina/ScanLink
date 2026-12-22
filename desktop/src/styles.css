@@ -40,6 +40,9 @@ body {
 .wordmark { font-size: 17px; font-weight: 800; letter-spacing: 0.4px; color: var(--ink); }
 .wordmark b { color: var(--brand); font-weight: 800; }
 
+.hdr-right { display: flex; align-items: center; gap: 12px; }
+.ghost.small { width: auto; margin: 0; padding: 7px 14px; font-size: 13px; }
+
 .conn {
   display: inline-flex;
   align-items: center;

@@ -14,7 +14,10 @@
         </svg>
         <span class="wordmark">SCAN<b>LINK</b></span>
       </div>
-      <div class="conn" id="conn"><span class="dot"></span><span id="conn-text">连接中…</span></div>
+      <div class="hdr-right">
+        <div class="conn" id="conn"><span class="dot"></span><span id="conn-text">连接中…</span></div>
+        <button class="ghost small" id="to-tray">收起到托盘</button>
+      </div>
     </header>
 
     <main>
@@ -49,6 +52,7 @@
           <h2>投递方式</h2>
           <label class="row"><span>打进当前焦点窗口</span><input type="checkbox" id="f-typing" /></label>
           <label class="row"><span>码后自动补一个回车</span><input type="checkbox" id="f-enter" /></label>
+          <label class="row"><span>开机自动启动（常驻托盘，不弹窗口）</span><input type="checkbox" id="f-autostart" /></label>
           <div class="wl">
             <div class="wl-title">焦点白名单（进程名，逗号分隔；留空 = 任何窗口）</div>
             <input type="text" id="f-wl" placeholder="chrome.exe, notepad.exe" />

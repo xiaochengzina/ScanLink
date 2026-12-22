@@ -62,6 +62,9 @@ async function refresh() {
     renderLast(st.last, st.delivery);
     $("f-typing").checked = !!st.typing_enabled;
     $("f-enter").checked = !!st.enter_suffix;
+    if (document.activeElement !== $("f-autostart")) {
+      $("f-autostart").checked = !!st.autostart;
+    }
     if (document.activeElement !== $("f-wl")) {
       $("f-wl").value = (st.focus_whitelist || []).join(", ");
     }
@@ -102,8 +105,22 @@ async function saveWhitelist() {
   refresh();
 }
 
+async function toggleAutostart() {
+  if (!invoke) return;
+  const want = $("f-autostart").checked;
+  const res = await invoke("set_autostart", { enabled: want });
+  const note = $("notice");
+  note.classList.add("ok");
+  note.textContent = res.ok
+    ? (want ? "已写入开机启动（以 --tray 启动，只占托盘不弹窗）。" : "已取消开机启动。")
+    : "写入开机启动失败。";
+  refresh();
+}
+
 function bind() {
   $("f-typing").addEventListener("change", pushFlags);
+  $("f-autostart").addEventListener("change", toggleAutostart);
+  $("to-tray").addEventListener("click", () => invoke && invoke("hide_to_tray"));
   $("f-enter").addEventListener("change", pushFlags);
   $("save-wl").addEventListener("click", saveWhitelist);
   $("copy-payload").addEventListener("click", async () => {
