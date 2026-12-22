@@ -171,14 +171,14 @@
                 android:id="@+id/btn_clear"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
-                android:background="@drawable/bg_pill_white_stroke"
+                android:background="@drawable/bg_pill_brand"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
                 android:minWidth="190dp"
                 android:paddingHorizontal="30dp"
                 android:text="@string/clear"
-                android:textColor="@color/brand"
+                android:textColor="@color/white"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
