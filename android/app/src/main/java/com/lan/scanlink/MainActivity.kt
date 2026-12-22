@@ -36,6 +36,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scanner: DecoratedBarcodeView
     private lateinit var pill: TextView
     private lateinit var statusText: TextView
+    private lateinit var clearBtn: TextView
     private val executor = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
     private var endpoint: Endpoint? = null
@@ -80,6 +81,7 @@ class MainActivity : AppCompatActivity() {
         scanner = findViewById(R.id.barcode_view)
         pill = findViewById(R.id.tv_result)
         statusText = findViewById(R.id.tv_status)
+        clearBtn = findViewById(R.id.btn_clear)
         for (name in arrayOf("zxing_viewfinder_view", "zxing_status_view")) {
             val id = resources.getIdentifier(name, "id", packageName)
             if (id != 0) findViewById<View?>(id)?.visibility = View.GONE
@@ -96,6 +98,7 @@ class MainActivity : AppCompatActivity() {
             if (torchOn) scanner.setTorchOn() else scanner.setTorchOff()
         }
         statusText.setOnClickListener { openStatusMenu() }
+        renderClearButton()
     }
 
     private fun scannerShown(): Boolean = store.paired || pairingMode
@@ -192,10 +195,19 @@ class MainActivity : AppCompatActivity() {
     private fun clearResult() {
         lockedCode = null
         pill.visibility = View.GONE
+        renderClearButton()
     }
 
     private fun flashPill(text: String, ok: Boolean) {
         showPill(text, ok)
+    }
+
+    private fun renderClearButton() {
+        val active = pill.visibility == View.VISIBLE
+        clearBtn.setBackgroundResource(
+            if (active) R.drawable.bg_pill_brand else R.drawable.bg_pill_white_stroke
+        )
+        clearBtn.setTextColor(getColor(if (active) R.color.white else R.color.brand))
     }
 
     private fun showPill(text: String, ok: Boolean) {
@@ -207,6 +219,7 @@ class MainActivity : AppCompatActivity() {
             pill.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0)
         }
         pill.visibility = View.VISIBLE
+        renderClearButton()
     }
 
     private fun feedback() {
