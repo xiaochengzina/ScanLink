@@ -18,6 +18,8 @@ pub struct Config {
     pub devices: BTreeMap<String, Device>,
     pub typing_enabled: bool,
     pub enter_suffix: bool,
+    #[serde(default)]
+    pub focus_whitelist: Vec<String>,
 }
 
 fn env_first(keys: &[&str], fallback: &str) -> PathBuf {
@@ -44,6 +46,7 @@ pub fn defaults() -> Config {
         devices: BTreeMap::new(),
         typing_enabled: true,
         enter_suffix: false,
+        focus_whitelist: Vec::new(),
     }
 }
 

@@ -31,6 +31,7 @@ pub struct Engine {
     sessions: Mutex<HashMap<String, (String, Instant)>>,
     presence: Mutex<HashMap<String, Instant>>,
     pub last: Mutex<Option<Last>>,
+    pub delivery: Mutex<Option<Value>>,
     pub scans: AtomicUsize,
     pub on_scan: Mutex<Option<Box<Callback>>>,
 }
@@ -43,6 +44,7 @@ impl Engine {
             sessions: Mutex::new(HashMap::new()),
             presence: Mutex::new(HashMap::new()),
             last: Mutex::new(None),
+            delivery: Mutex::new(None),
             scans: AtomicUsize::new(0),
             on_scan: Mutex::new(None),
         })
@@ -155,6 +157,7 @@ impl Engine {
             "devices": cfg.devices.len(),
             "typing_enabled": cfg.typing_enabled,
             "enter_suffix": cfg.enter_suffix,
+            "focus_whitelist": cfg.focus_whitelist,
         })
     }
 }

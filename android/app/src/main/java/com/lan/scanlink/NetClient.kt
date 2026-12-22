@@ -1,0 +1,177 @@
+package com.lan.scanlink
+
+import android.graphics.Bitmap
+import android.util.Base64
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.NetworkInterface
+import java.net.URL
+import java.security.SecureRandom
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+class Endpoint(val ip: String, val port: Int, val name: String)
+
+class AuthResult(val sid: String, val token: String, val paired: Boolean)
+
+object NetClient {
+    const val SVC = "scanlink"
+    const val PORT = 49217
+    private const val B64_FLAGS = Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+
+    fun b64(raw: ByteArray): String = Base64.encodeToString(raw, B64_FLAGS)
+
+    fun unb64(text: String): ByteArray = Base64.decode(text, B64_FLAGS)
+
+    fun token(size: Int): String {
+        val buf = ByteArray(size)
+        SecureRandom().nextBytes(buf)
+        return b64(buf)
+    }
+
+    private fun joined(parts: List<String>): ByteArray {
+        val out = ByteArrayOutputStream()
+        parts.forEachIndexed { index, part ->
+            if (index > 0) out.write(0)
+            out.write(part.toByteArray(Charsets.UTF_8))
+        }
+        return out.toByteArray()
+    }
+
+    fun mac(key: ByteArray, vararg parts: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key, "HmacSHA256"))
+        return b64(mac.doFinal(joined(parts.toList())))
+    }
+
+    private fun http(ep: Endpoint, method: String, path: String, body: String?, sid: String?, timeoutMs: Int): JSONObject? {
+        return try {
+            val conn = URL("http://${ep.ip}:${ep.port}$path").openConnection() as HttpURLConnection
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.requestMethod = method
+            conn.instanceFollowRedirects = false
+            sid?.let { conn.setRequestProperty("X-Sid", it) }
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() }
+            conn.disconnect()
+            if (code in 200..299 && text != null) JSONObject(text) else null
+        } catch (error: Exception) {
+            null
+        }
+    }
+
+    fun info(ep: Endpoint): JSONObject? = http(ep, "GET", "/info", null, null, 450)
+
+    fun auth(ep: Endpoint, keyB64: String, deviceId: String, deviceName: String): AuthResult? {
+        val nonce = http(ep, "GET", "/nonce", null, null, 600)?.optString("nonce") ?: return null
+        if (nonce.isEmpty()) return null
+        val body = JSONObject()
+            .put("device_id", deviceId)
+            .put("name", deviceName)
+            .put("nonce", nonce)
+            .put("mac", mac(unb64(keyB64), nonce, deviceId, deviceName))
+            .toString()
+        val result = http(ep, "POST", "/auth", body, null, 900) ?: return null
+        val sid = result.optString("sid")
+        if (sid.isEmpty()) return null
+        val issued = result.optString("token")
+        return AuthResult(sid, if (issued.isEmpty()) keyB64 else issued, result.optBoolean("paired"))
+    }
+
+    fun scan(ep: Endpoint, sid: String, code: String, src: String): JSONObject? {
+        val body = JSONObject().put("code", code).put("src", src).toString()
+        return http(ep, "POST", "/scan", body, sid, 1200)
+    }
+
+    fun heartbeat(ep: Endpoint, sid: String): Boolean = http(ep, "GET", "/hb", null, sid, 700) != null
+
+    fun bye(ep: Endpoint, sid: String) {
+        http(ep, "POST", "/bye", "{}", sid, 600)
+    }
+
+    fun discover(port: Int, timeoutMs: Int = 700): List<Endpoint> {
+        val found = LinkedHashMap<String, Endpoint>()
+        val payload = JSONObject().put("svc", SVC).put("q", "discover").put("v", 1).toString().toByteArray()
+        val targets = ArrayList<InetAddress>()
+        try {
+            targets.add(InetAddress.getByAddress(byteArrayOf(-1, -1, -1, -1)))
+        } catch (ignored: Exception) {
+        }
+        try {
+            for (iface in NetworkInterface.getNetworkInterfaces()) {
+                if (!iface.isUp || iface.isLoopback) continue
+                for (address in iface.interfaceAddresses) {
+                    address.broadcast?.let { targets.add(it) }
+                }
+            }
+        } catch (ignored: Exception) {
+        }
+
+        val sock = try {
+            DatagramSocket()
+        } catch (error: Exception) {
+            return emptyList()
+        }
+        sock.broadcast = true
+        sock.soTimeout = 300
+        for (target in targets) {
+            try {
+                sock.send(DatagramPacket(payload, payload.size, target, port))
+            } catch (ignored: Exception) {
+            }
+        }
+        val deadline = System.currentTimeMillis() + timeoutMs
+        val buffer = ByteArray(2048)
+        while (System.currentTimeMillis() < deadline) {
+            val packet = DatagramPacket(buffer, buffer.size)
+            try {
+                sock.receive(packet)
+                val reply = JSONObject(String(packet.data, 0, packet.length))
+                if (reply.optString("svc") == SVC) {
+                    val ip = reply.optString("ip").ifEmpty { packet.address.hostAddress ?: "" }
+                    if (ip.isNotEmpty()) {
+                        found[ip] = Endpoint(ip, reply.optInt("port", port), reply.optString("name"))
+                    }
+                }
+            } catch (error: Exception) {
+                break
+            }
+        }
+        sock.close()
+        return found.values.toList()
+    }
+
+    fun decodeBitmap(bitmap: Bitmap): String? {
+        val longest = maxOf(bitmap.width, bitmap.height)
+        val scaled = if (longest <= 1400) bitmap else {
+            val ratio = 1400.0 / longest
+            Bitmap.createScaledBitmap(bitmap, (bitmap.width * ratio).toInt(), (bitmap.height * ratio).toInt(), true)
+        }
+        val pixels = IntArray(scaled.width * scaled.height)
+        scaled.getPixels(pixels, 0, scaled.width, 0, 0, scaled.width, scaled.height)
+        if (scaled !== bitmap) scaled.recycle()
+        val source = RGBLuminanceSource(scaled.width, scaled.height, pixels)
+        val hints: Map<DecodeHintType, Any> = mapOf(DecodeHintType.TRY_HARDER to true)
+        return try {
+            MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(source)), hints).text
+        } catch (error: Exception) {
+            null
+        }
+    }
+}

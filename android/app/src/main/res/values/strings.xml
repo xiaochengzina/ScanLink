@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ScanLink</string>
+    <string name="subtitle">局域网扫码桥</string>
+    <string name="get_started">开始配对</string>
+    <string name="scan_now">扫码</string>
+    <string name="status_disconnected">未连接 · 正在寻找电脑</string>
+    <string name="status_connecting">正在连接…</string>
+    <string name="status_connected">已连接 %1$s · %2$s</string>
+    <string name="manual_ip">手动填 IP</string>
+    <string name="repair">重新配对</string>
+    <string name="sending">发送 %1$s</string>
+    <string name="sent">已送达 %1$s</string>
+    <string name="send_failed">未送达 %1$s</string>
+    <string name="send_failed_short">电脑端没在接收</string>
+    <string name="paired_ok">配对成功</string>
+    <string name="bad_pair_code">这不是本机的配对码</string>
+    <string name="no_code_in_image">这张图里没识别到条码</string>
+    <string name="unpair_title">解除配对？</string>
+    <string name="unpair_body">清除后需要重新扫描电脑上的二维码。</string>
+    <string name="manual_title">输入电脑 IP</string>
+    <string name="manual_hint">例如 192.168.31.73</string>
+    <string name="ok">确定</string>
+    <string name="cancel">取消</string>
+    <string name="torch">闪光灯</string>
+    <string name="gallery">相册选图</string>
+    <string name="close">关闭</string>
+    <string name="need_camera">需要相机权限才能扫码</string>
+</resources>

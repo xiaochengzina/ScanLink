@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod engine;
+mod gate;
 mod keytype;
 mod proto;
 mod store;
@@ -80,7 +81,23 @@ fn status(state: State<'_, Arc<Runtime>>) -> Value {
         Some(last) => json!({"code": last.code, "src": last.src, "device": last.device}),
         None => Value::Null,
     };
+    info["delivery"] = match state.cfg.delivery.lock().unwrap().as_ref() {
+        Some(value) => value.clone(),
+        None => Value::Null,
+    };
     info
+}
+
+#[tauri::command]
+fn set_whitelist(state: State<'_, Arc<Runtime>>, rules: Vec<String>) -> Value {
+    let mut cfg = state.cfg.cfg.lock().unwrap();
+    cfg.focus_whitelist = rules
+        .iter()
+        .map(|rule| rule.trim().to_lowercase())
+        .filter(|rule| !rule.is_empty())
+        .collect();
+    store::save(&cfg);
+    json!({"focus_whitelist": cfg.focus_whitelist})
 }
 
 #[tauri::command]
@@ -123,14 +140,35 @@ fn main() {
                 let emitter = handle.clone();
                 let cb_engine = runtime.cfg.clone();
                 *runtime.cfg.on_scan.lock().unwrap() = Some(Box::new(move |code: &str, src: &str, device: &str| {
-                    let (typing, enter) = {
+                    let (typing, enter, whitelist) = {
                         let cfg = cb_engine.cfg.lock().unwrap();
-                        (cfg.typing_enabled, cfg.enter_suffix)
+                        (cfg.typing_enabled, cfg.enter_suffix, cfg.focus_whitelist.clone())
                     };
-                    let units = if typing { keytype::type_text(code, enter) } else { 0 };
+                    let focused = gate::foreground_process();
+                    let mut units = 0usize;
+                    let mut copied = false;
+                    let routed = match (typing, gate::allowed(&whitelist, &focused)) {
+                        (false, _) => "disabled",
+                        (true, true) => {
+                            units = keytype::type_text(code, enter);
+                            "typed"
+                        }
+                        (true, false) => {
+                            copied = gate::copy_to_clipboard(code);
+                            "clipboard"
+                        }
+                    };
+                    *cb_engine.delivery.lock().unwrap() = Some(json!({
+                        "route": routed,
+                        "focused": focused,
+                        "copied": copied,
+                        "whitelist": whitelist,
+                    }));
                     let _ = emitter.emit(
                         "scan",
-                        json!({"code": code, "src": src, "device": device, "typed": units}),
+                        json!({"code": code, "src": src, "device": device,
+                               "typed": units, "route": routed,
+                               "focused": focused, "copied": copied}),
                     );
                 }));
             }
@@ -158,7 +196,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            pair_payload, status, set_flags, unpair
+            pair_payload, status, set_flags, set_whitelist, unpair
         ])
         .build(tauri::generate_context!())
         .expect("error while building scanlink")
