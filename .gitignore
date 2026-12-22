@@ -1,0 +1,22 @@
+# build artifacts
+desktop/src-tauri/target/
+desktop/node_modules/
+desktop/dist/
+pc/build/
+pc/*.egg-info/
+
+# android (added with the app module)
+android/**/build/
+android/.gradle/
+android/local.properties
+*.jks
+*.keystore
+
+# python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# scratch
+*.tmp
+.DS_Store

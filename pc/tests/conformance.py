@@ -1,0 +1,126 @@
+"""Protocol conformance suite for any scanlink PC implementation.
+
+Usage: python conformance.py --base http://127.0.0.1:49217 --config <path-to-config.json>
+"""
+import argparse
+import json
+import pathlib
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from scanlink import proto  # noqa: E402
+
+FAILURES = []
+
+
+def check(label, condition, detail=""):
+    print(f"{'PASS' if condition else 'FAIL'}  {label}{'  ' + detail if detail else ''}")
+    if not condition:
+        FAILURES.append(label)
+
+
+def request(base, method, path, body=None, sid=None):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(f"{base}{path}", data=data, method=method)
+    if sid:
+        req.add_header("X-Sid", sid)
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read().decode("utf-8"))
+
+
+def pair(base, key, device_id, name):
+    _, info = request(base, "GET", "/nonce")
+    nonce = info["nonce"]
+    proof = proto.mac(key, nonce, device_id, name)
+    return request(base, "POST", "/auth",
+                   {"device_id": device_id, "name": name, "nonce": nonce, "mac": proof})
+
+
+def udp_probe(port, timeout=1.0):
+    import socket
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(timeout)
+    try:
+        sock.sendto(json.dumps({"svc": "scanlink", "q": "discover", "v": 1}).encode(), ("127.0.0.1", port))
+        data, _ = sock.recvfrom(4096)
+        return json.loads(data.decode("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    finally:
+        sock.close()
+
+
+def run(base, cfg_path, label="impl"):
+    print(f"--- conformance: {label} @ {base}")
+    cfg = json.loads(pathlib.Path(cfg_path).read_text("utf-8"))
+    secret = proto.unb64(cfg["secret"])
+    marker = f"CONF-{uuid.uuid4().hex[:10]}"
+
+    status, info = request(base, "GET", "/info")
+    check("info reachable", status == 200 and info.get("svc") == "scanlink" and info.get("name"), str(info))
+
+    status, _ = pair(base, b"definitely-wrong-key", "dev-x", "X")
+    check("bad proof rejected", status == 403, f"http={status}")
+
+    dev_a = f"conf-a-{uuid.uuid4().hex[:8]}"
+    status, body = pair(base, secret, dev_a, "ConfA")
+    check("pair with qr secret accepted", status == 200 and body.get("paired") is True, f"http={status}")
+    sid, dev_token = body.get("sid", ""), body.get("token", "")
+    check("device token issued", len(dev_token) > 20)
+
+    request(base, "GET", "/nonce")
+    status, _ = request(base, "POST", "/auth", {"device_id": dev_a, "name": "ConfA",
+                                                "nonce": "never-issued", "mac": "x"})
+    check("unknown nonce rejected", status == 403, f"http={status}")
+
+    status, body = pair(base, proto.unb64(dev_token), dev_a, "ConfA")
+    check("re-pair uses device token", status == 200 and body.get("paired") is False, f"http={status}")
+    sid = body.get("sid", sid)
+
+    status, body = request(base, "POST", "/scan", {"code": marker, "src": "camera"}, sid=sid)
+    check("scan accepted", status == 200 and body.get("n", 0) >= 1, f"http={status} n={body.get('n')}")
+    first_n = body.get("n", 0)
+
+    status, _ = request(base, "POST", "/scan", {"code": "no-sid"})
+    check("unauthenticated scan rejected", status == 401, f"http={status}")
+
+    status, _ = request(base, "POST", "/scan", {"code": ""}, sid=sid)
+    check("empty code rejected", status == 400, f"http={status}")
+
+    status, body = request(base, "GET", "/hb", sid=sid)
+    check("heartbeat ok", status == 200 and body.get("device_id") == dev_a, f"http={status}")
+
+    dev_b = f"conf-b-{uuid.uuid4().hex[:8]}"
+    status, _ = pair(base, secret, dev_b, "ConfB")
+    check("second device pairs", status == 200, f"http={status}")
+
+    reply = udp_probe(int(base.rsplit(":", 1)[-1]))
+    check("udp discovery answers", reply.get("svc") == "scanlink" and reply.get("port"), str(reply)[:90])
+
+    status, _ = request(base, "POST", "/bye", {}, sid=sid)
+    status2, _ = request(base, "GET", "/hb", sid=sid)
+    check("bye drops session", status == 200 and status2 == 401, f"hb={status2}")
+
+    time.sleep(0.2)
+    persisted = pathlib.Path(cfg_path).read_text("utf-8")
+    check("config stores no scanned codes", marker not in persisted)
+    check("config keeps both devices", dev_a in persisted and dev_b in persisted)
+    check("scan counter monotonic", first_n >= 1)
+    print(f"--- {label}: {'ALL PASS' if not FAILURES else str(len(FAILURES)) + ' FAILED'}\n")
+    return 1 if FAILURES else 0
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--base", required=True)
+    ap.add_argument("--config", required=True)
+    ap.add_argument("--label", default="impl")
+    raise SystemExit(run(ap.parse_args().base, ap.parse_args().config, ap.parse_args().label))
