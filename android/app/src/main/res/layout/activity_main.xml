@@ -89,7 +89,6 @@
                 android:textSize="19sp"
                 android:textStyle="bold" />
 
-            <!-- 实机用不到，仅保留给 adb 命令触发的测试路径 -->
             <ImageView
                 android:id="@+id/btn_gallery"
                 android:layout_width="34dp"
@@ -100,8 +99,7 @@
                 android:focusable="true"
                 android:padding="5dp"
                 android:src="@drawable/ic_image"
-                android:tint="@color/ink"
-                android:visibility="gone" />
+                android:tint="@color/ink" />
         </LinearLayout>
 
         <FrameLayout
