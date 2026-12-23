@@ -131,5 +131,29 @@ object Label {
         return if (rows != null && printable(text)) Outcome.Decrypted(rows) else Outcome.WrongKey
     }
 
+    private val KNOWN_KEYS = setOf("S", "P", "D", "M", "C", "G", "F", "R", "N")
+
+    /**
+     * A plaintext payload only counts as a label when it carries a serial plus at
+     * least one other known WMS key, so ordinary codes that merely contain "|" and a
+     * colon are never rewritten. Ciphertext needs no such check: only the right key
+     * can turn it into parseable fields at all.
+     */
+    fun looksLikeWms(rows: List<Field>): Boolean =
+        rows.any { it.key == "S" } && rows.count { it.key in KNOWN_KEYS } >= 2
+
+    /**
+     * The phone is the primary decoder: turns a label into its serial number.
+     * Anything that is not a label passes through untouched.
+     */
+    fun serialOf(code: String): Pair<String, List<Field>?> {
+        val rows = when (val outcome = decodeLabel(code, DEFAULT_KEY)) {
+            is Outcome.Plain -> if (looksLikeWms(outcome.rows)) outcome.rows else return code to null
+            is Outcome.Decrypted -> outcome.rows
+            else -> return code to null
+        }
+        return (rows.firstOrNull { it.key == "S" }?.value ?: code) to rows
+    }
+
     private fun Char.isAsciiLetter() = this in 'A'..'Z' || this in 'a'..'z'
 }

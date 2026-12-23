@@ -147,34 +147,36 @@ pub fn parse_fields(text: &str) -> Option<Vec<Field>> {
     Some(rows)
 }
 
-/// Decides what to actually type, and returns the parsed fields for display.
-/// Never fails: anything unrecognised falls back to the raw code.
-pub fn resolve(code: &str, mode: &str, key: &str, field: &str) -> (String, Option<Vec<Field>>) {
-    let outcome = decode_label(code, key);
-    let fields = match &outcome {
-        Outcome::Plain(rows) => Some(rows.clone()),
-        Outcome::Decrypted(rows) => Some(rows.clone()),
-        _ => None,
+/// Keys the WMS generator emits. Used to tell a real plaintext label apart from
+/// an ordinary code that merely happens to contain "|" and a colon.
+pub fn known_keys() -> Vec<&'static str> {
+    vec!["S", "P", "D", "M", "C", "G", "F", "R", "N"]
+}
+
+/// A plaintext payload is only treated as a label when it carries a serial plus at
+/// least one other known WMS key. Ciphertext needs no such check: only the right key
+/// can turn it into parseable fields at all.
+pub fn looks_like_wms(rows: &[Field]) -> bool {
+    let known = known_keys();
+    rows.iter().any(|r| r.key == "S")
+        && rows.iter().filter(|r| known.contains(&r.key.as_str())).count() >= 2
+}
+
+/// The phone is the primary decoder and normally sends the serial number itself.
+/// This is the fallback: if a raw label (plaintext or ciphertext) reaches the PC,
+/// turn it into the serial number. Anything that is not a label passes through.
+pub fn serial_of(code: &str) -> (String, Option<Vec<Field>>) {
+    let fields = match decode_label(code, DEFAULT_KEY) {
+        Outcome::Plain(rows) if looks_like_wms(&rows) => rows,
+        Outcome::Decrypted(rows) => rows,
+        _ => return (code.to_string(), None),
     };
-    if mode == "raw" {
-        return (code.to_string(), fields);
-    }
-    let text = match &outcome {
-        Outcome::Plain(_) => code.trim().to_string(),
-        Outcome::Decrypted(_) => decrypt(code, key),
-        _ => return (code.to_string(), fields),
-    };
-    if mode == "plain" {
-        return (text, fields);
-    }
-    if let Outcome::Plain(_) | Outcome::Decrypted(_) = outcome {
-        if let Some(rows) = &fields {
-            if let Some(hit) = rows.iter().find(|r| r.key.eq_ignore_ascii_case(field)) {
-                return (hit.value.clone(), fields);
-            }
-        }
-    }
-    (code.to_string(), fields)
+    let serial = fields
+        .iter()
+        .find(|f| f.key == "S")
+        .map(|f| f.value.clone())
+        .unwrap_or_else(|| code.to_string());
+    (serial, Some(fields))
 }
 
 #[derive(Debug, PartialEq)]
@@ -294,6 +296,54 @@ mod tests {
         assert!(printable("S:序列号|N:ok"));
         assert!(!printable("N:tab\there"));
         assert!(!printable("x\u{FFFD}y"));
+    }
+
+    #[test]
+    fn serial_fallback_behaviour() {
+        let cipher = encrypt("S:SN42|P:9|M:x", DEFAULT_KEY);
+        let (text, fields) = serial_of(&cipher);
+        assert_eq!(text, "SN42", "ciphertext must become the serial");
+        assert_eq!(fields.unwrap().len(), 3);
+
+        let (text, _) = serial_of("S:SN7|P:8");
+        assert_eq!(text, "SN7", "plaintext label must become the serial");
+
+        let (text, fields) = serial_of("HELLO123");
+        assert_eq!(text, "HELLO123", "non-label must pass through");
+        assert!(fields.is_none());
+
+        // A label with no S key must not swallow the code.
+        let (text, _) = serial_of("P:8|M:x");
+        assert_eq!(text, "P:8|M:x");
+    }
+
+    #[test]
+    fn ordinary_codes_pass_through() {
+        // Real-world shapes that must never be reinterpreted.
+        let ordinary = [
+            "6941487207563",                       // EAN-13
+            "123456789012",                        // UPC-A
+            "ABC-1234",                            // Code128 asset tag
+            "https://xcz.me/p?id=7&t=2",           // URL with colons
+            "MAT:77|LOT:9|SN:12345",               // pipes, but no WMS keys
+            "SN:12345",                            // has a serial-ish key, only one
+            "234567",                              // pure base32 alphabet, not a label
+            "N:B2C3D4E5",                          // looks key-ish, single unknown-ish key
+            "ME7Q====",                            // base32 padding chars
+            "A1:B2|C3:D4",                         // two-letter keys outside the WMS set
+        ];
+        for code in ordinary {
+            let (text, fields) = serial_of(code);
+            assert_eq!(text, code, "must pass through untouched: {code}");
+            assert!(fields.is_none(), "must not claim fields for: {code}");
+        }
+    }
+
+    #[test]
+    fn plaintext_label_still_recognised() {
+        let (text, fields) = serial_of("S:SN9|P:100|M:x");
+        assert_eq!(text, "SN9");
+        assert_eq!(fields.unwrap().len(), 3);
     }
 
     #[test]

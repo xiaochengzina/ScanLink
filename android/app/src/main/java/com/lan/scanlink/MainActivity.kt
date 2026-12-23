@@ -283,38 +283,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun sendCode(code: String, src: String) {
+        if (sending) return
         sending = true
+        // The phone is the primary decoder: what leaves the device is the serial
+        // number, not the ciphertext. Locking still uses the raw scanned code so
+        // that the same physical label is never reported twice.
+        val rows = when (val outcome = Label.decodeLabel(code, Label.DEFAULT_KEY)) {
+            is Label.Outcome.Plain -> outcome.rows
+            is Label.Outcome.Decrypted -> outcome.rows
+            else -> emptyList()
+        }
+        val payload = rows.firstOrNull { it.key == "S" }?.value ?: code
+        renderFields(rows)
+        showPill(payload, ok = true)
         executor.execute {
             var sent = false
             val ep = endpoint
             val current = sid
             if (ep != null && current != null) {
-                sent = NetClient.scan(ep, current, code, src) != null
+                sent = NetClient.scan(ep, current, payload, src) != null
             }
             if (!sent) {
                 val retry = ladder()
                 if (retry != null) {
                     endpoint = retry.first
                     sid = retry.second
-                    sent = NetClient.scan(retry.first, retry.second, code, src) != null
+                    sent = NetClient.scan(retry.first, retry.second, payload, src) != null
                 }
             }
             ui.post {
                 sending = false
                 if (sent) {
                     lockedCode = code
-                    val outcome = Label.decodeLabel(code, store.labelKey)
-                    val rows = when (outcome) {
-                        is Label.Outcome.Plain -> outcome.rows
-                        is Label.Outcome.Decrypted -> outcome.rows
-                        else -> emptyList()
-                    }
-                    renderFields(rows)
-                    val primary = rows.firstOrNull { it.key == "S" }?.value
-                    showPill(primary ?: code, ok = true)
-                    notify(code, "ok")
+                    notify(payload, "ok")
                 } else {
-                    showPill(getString(R.string.send_failed_short) + "  " + code, ok = false)
+                    showPill(getString(R.string.send_failed_short) + "  " + payload, ok = false)
+                    fieldsScroll.visibility = View.GONE
                     notify(code, "fail")
                 }
                 render()
@@ -527,17 +531,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun openStatusMenu() {
         val options = if (store.paired) {
-            arrayOf(getString(R.string.manual_title), getString(R.string.label_key_title), getString(R.string.repair))
+            arrayOf(getString(R.string.manual_title), getString(R.string.repair))
         } else {
             arrayOf(getString(R.string.manual_title))
         }
         AlertDialog.Builder(this)
             .setItems(options) { _, which ->
-                when (options[which]) {
-                    getString(R.string.manual_title) -> askManualIp()
-                    getString(R.string.label_key_title) -> askLabelKey()
-                    else -> confirmUnpair()
-                }
+                if (options[which] == getString(R.string.manual_title)) askManualIp() else confirmUnpair()
             }
             .show()
     }
@@ -574,18 +574,6 @@ class MainActivity : AppCompatActivity() {
                 store.lastIp = input.text.toString().trim()
                 connectAsync()
             }
-            .show()
-    }
-
-    private fun askLabelKey() {
-        val input = EditText(this)
-        input.hint = getString(R.string.label_key_hint)
-        input.setText(store.labelKey)
-        AlertDialog.Builder(this)
-            .setTitle(R.string.label_key_title)
-            .setView(input)
-            .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.ok) { _, _ -> store.labelKey = input.text.toString() }
             .show()
     }
 

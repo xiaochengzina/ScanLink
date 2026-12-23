@@ -87,9 +87,6 @@ async function refresh() {
     $("pcaddr").textContent = `${st.ip}:${st.port}`;
     renderDevices(st.device_list || [], online);
     renderLast(st.last, st.delivery);
-    setMode(st.label_mode || "raw");
-    if (document.activeElement !== $("f-key")) $("f-key").value = st.label_key || "";
-    if (document.activeElement !== $("f-field")) $("f-field").value = st.label_field || "S";
     $("f-typing").checked = !!st.typing_enabled;
     $("f-enter").checked = !!st.enter_suffix;
     if (document.activeElement !== $("f-autostart")) {
@@ -147,38 +144,7 @@ async function toggleAutostart() {
   refresh();
 }
 
-let mode = "raw";
-
-function setMode(next) {
-  mode = next;
-  document.querySelectorAll("#mode-seg button").forEach((b) => {
-    b.classList.toggle("on", b.dataset.mode === next);
-  });
-  $("field-row").hidden = next !== "field";
-}
-
-async function saveLabel() {
-  if (!invoke) return;
-  const res = await invoke("set_label", {
-    mode,
-    key: $("f-key").value,
-    field: $("f-field").value,
-  });
-  setMode(res.label_mode);
-  const note = $("label-note");
-  note.textContent = res.label_mode === "raw"
-    ? "当前「原样上报」：把扫到的原始内容打进窗口。"
-    : res.label_mode === "plain"
-      ? "当前「解出全文」：解密后的完整字段串打进窗口。"
-      : `当前「只取字段」：只把 ${res.label_field} 的值打进窗口。`;
-  refresh();
-}
-
 function bind() {
-  document.querySelectorAll("#mode-seg button").forEach((b) => {
-    b.addEventListener("click", () => setMode(b.dataset.mode));
-  });
-  $("save-label").addEventListener("click", saveLabel);
   $("f-typing").addEventListener("change", pushFlags);
   $("f-autostart").addEventListener("change", toggleAutostart);
   $("to-tray").addEventListener("click", () => invoke && invoke("hide_to_tray"));

@@ -20,18 +20,7 @@ pub struct Config {
     pub enter_suffix: bool,
     #[serde(default)]
     pub focus_whitelist: Vec<String>,
-    /// What to type when the scanned code is a WMS label: raw | plain | field.
-    #[serde(default = "default_label_mode")]
-    pub label_mode: String,
-    #[serde(default = "default_label_key")]
-    pub label_key: String,
-    #[serde(default = "default_label_field")]
-    pub label_field: String,
 }
-
-fn default_label_mode() -> String { "raw".to_string() }
-fn default_label_key() -> String { crate::label::DEFAULT_KEY.to_string() }
-fn default_label_field() -> String { "S".to_string() }
 
 fn env_first(keys: &[&str], fallback: &str) -> PathBuf {
     for key in keys {
@@ -58,9 +47,6 @@ pub fn defaults() -> Config {
         typing_enabled: true,
         enter_suffix: false,
         focus_whitelist: Vec::new(),
-        label_mode: default_label_mode(),
-        label_key: default_label_key(),
-        label_field: default_label_field(),
     }
 }
 

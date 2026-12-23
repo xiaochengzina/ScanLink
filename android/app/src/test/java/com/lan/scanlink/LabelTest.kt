@@ -86,6 +86,44 @@ class LabelTest {
     }
 
     @Test
+    fun serialExtractionMatchesPc() {
+        val cipher = Label.encrypt("S:SN42|P:9|M:x", Label.DEFAULT_KEY)
+        val (fromCipher, rows) = Label.serialOf(cipher)
+        assertEquals("SN42", fromCipher)
+        assertEquals(3, rows!!.size)
+
+        assertEquals("SN7", Label.serialOf("S:SN7|P:8").first)
+        assertEquals("HELLO123", Label.serialOf("HELLO123").first)
+        assertNull(Label.serialOf("HELLO123").second)
+        // A label without S must not swallow the code.
+        assertEquals("P:8|M:x", Label.serialOf("P:8|M:x").first)
+    }
+
+    @Test
+    fun ordinaryCodesPassThrough() {
+        val ordinary = arrayOf(
+            "6941487207563",
+            "123456789012",
+            "ABC-1234",
+            "https://xcz.me/p?id=7&t=2",
+            "MAT:77|LOT:9|SN:12345",
+            "SN:12345",
+            "234567",
+            "N:B2C3D4E5",
+            "ME7Q====",
+            "A1:B2|C3:D4"
+        )
+        for (code in ordinary) {
+            val (text, rows) = Label.serialOf(code)
+            assertEquals("must pass through: $code", code, text)
+            assertNull("must not claim fields: $code", rows)
+        }
+        val (text, rows) = Label.serialOf("S:SN9|P:100|M:x")
+        assertEquals("SN9", text)
+        assertEquals(3, rows!!.size)
+    }
+
+    @Test
     fun outcomeOrderMatchesPage() {
         assertEquals(Label.Outcome.Empty, Label.decodeLabel("", "k"))
         val plain = Label.decodeLabel("S:SN1", "k")

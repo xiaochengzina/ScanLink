@@ -166,17 +166,6 @@ button {
 .wl input[type="text"]:focus { outline: none; border-color: var(--brand); }
 .wl .solid { margin-top: 9px; }
 
-.seg { display: flex; gap: 6px; margin-bottom: 4px; }
-.seg button {
-  flex: 1;
-  background: #f2f2f2;
-  border: 1px solid var(--line);
-  color: var(--muted);
-  border-radius: 9px;
-  padding: 9px 6px;
-  font-size: 13px;
-}
-.seg button.on { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
 
 .fields { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
 .fields th {

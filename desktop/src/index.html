@@ -50,25 +50,6 @@
         </div>
 
         <div class="card">
-          <h2>标签解析</h2>
-          <div class="seg" id="mode-seg">
-            <button data-mode="raw" class="on">原样上报</button>
-            <button data-mode="plain">解出全文</button>
-            <button data-mode="field">只取字段</button>
-          </div>
-          <div class="wl" id="field-row" hidden>
-            <div class="wl-title">取哪个字段（键名，如 S）</div>
-            <input type="text" id="f-field" placeholder="S" />
-          </div>
-          <div class="wl">
-            <div class="wl-title">解密密钥</div>
-            <input type="text" id="f-key" />
-          </div>
-          <button class="solid" id="save-label">保存</button>
-          <div class="notice ok" id="label-note">默认「原样上报」，行为与未启用解析时完全一致。</div>
-        </div>
-
-        <div class="card">
           <h2>投递方式</h2>
           <label class="row"><span>打进当前焦点窗口</span><input type="checkbox" id="f-typing" /></label>
           <label class="row"><span>码后自动补一个回车</span><input type="checkbox" id="f-enter" /></label>
