@@ -455,8 +455,9 @@ class MainActivity : AppCompatActivity() {
         }
         for (candidate in candidates) {
             val info = NetClient.info(candidate) ?: continue
-            val key = store.deviceToken.ifEmpty { store.qrSecret }
-            val auth = NetClient.auth(candidate, key, store.deviceId, deviceName())
+            val token = store.deviceToken
+            val key = token.ifEmpty { store.qrSecret }
+            val auth = NetClient.auth(candidate, key, store.deviceId, deviceName(), token.isEmpty())
             if (auth == null) {
                 // Reachable but refused: the PC dropped us, so no retry will help.
                 if (store.deviceToken.isNotEmpty()) rejectedByPc = true

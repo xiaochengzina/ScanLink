@@ -35,12 +35,13 @@ def request(base, method, path, body=None, sid=None):
         return exc.code, json.loads(exc.read().decode("utf-8"))
 
 
-def pair(base, key, device_id, name):
+def pair(base, key, device_id, name, fresh=True):
     _, info = request(base, "GET", "/nonce")
     nonce = info["nonce"]
     proof = proto.mac(key, nonce, device_id, name)
     return request(base, "POST", "/auth",
-                   {"device_id": device_id, "name": name, "nonce": nonce, "mac": proof})
+                   {"device_id": device_id, "name": name, "nonce": nonce,
+                    "mac": proof, "fresh": fresh})
 
 
 def udp_probe(port, timeout=1.0):
@@ -81,8 +82,23 @@ def run(base, cfg_path, label="impl"):
                                                 "nonce": "never-issued", "mac": "x"})
     check("unknown nonce rejected", status == 403, f"http={status}")
 
-    status, body = pair(base, proto.unb64(dev_token), dev_a, "ConfA")
+    status, body = pair(base, proto.unb64(dev_token), dev_a, "ConfA", fresh=False)
     check("re-pair uses device token", status == 200 and body.get("paired") is False, f"http={status}")
+
+    # The reported bug: phone unbound while the PC was offline, so the PC still holds a
+    # row keyed by a token the phone threw away. Re-pairing with the same device id must
+    # replace that row, not be rejected against the stale token and not add a second one.
+    before = len(json.loads(pathlib.Path(cfg_path).read_text("utf-8"))["devices"])
+    status, body = pair(base, secret, dev_a, "ConfA", fresh=True)
+    check("re-pair after offline unbind succeeds", status == 200 and body.get("paired") is True,
+          f"http={status}")
+    after = json.loads(pathlib.Path(cfg_path).read_text("utf-8"))["devices"]
+    check("re-pair replaced instead of duplicating", len(after) == before and dev_a in after,
+          f"{before} -> {len(after)}")
+    status, body = pair(base, proto.unb64(after[dev_a]["token"]), dev_a, "ConfA", fresh=False)
+    check("new token works, old one is dead", status == 200, f"http={status}")
+    status, _ = pair(base, proto.unb64(dev_token), dev_a, "ConfA", fresh=False)
+    check("stale token rejected", status == 403, f"http={status}")
     sid = body.get("sid", sid)
 
     status, body = request(base, "POST", "/scan", {"code": marker, "src": "camera"}, sid=sid)

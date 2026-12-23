@@ -64,7 +64,18 @@ impl Engine {
         value
     }
 
-    pub fn authenticate(&self, device_id: &str, name: &str, nonce: &str, proof: &str) -> Option<Value> {
+    /// `fresh` means the phone holds no device token and is authenticating with the
+    /// pairing secret. That happens on a first pairing and also after the phone unbound
+    /// itself while the PC was offline - in both cases the old row must be replaced,
+    /// never rejected against a token the phone no longer has.
+    pub fn authenticate(
+        &self,
+        device_id: &str,
+        name: &str,
+        nonce: &str,
+        proof: &str,
+        fresh: bool,
+    ) -> Option<Value> {
         if device_id.is_empty() || nonce.is_empty() {
             return None;
         }
@@ -75,23 +86,23 @@ impl Engine {
         }
         let mut cfg = self.cfg.lock().unwrap();
         let known = cfg.devices.get(device_id).cloned();
-        let key = match &known {
-            Some(device) => unb64(&device.token),
-            None => unb64(&cfg.secret),
+        let key = match (&known, fresh) {
+            (Some(device), false) => unb64(&device.token),
+            _ => unb64(&cfg.secret),
         };
         if !verify(&key, proof, &[nonce, device_id, name]) {
             return None;
         }
         let (dev_token, first_pair) = match known {
-            Some(device) => (device.token, false),
-            None => {
-                let fresh = token(32);
+            Some(device) if !fresh => (device.token, false),
+            _ => {
+                let issued = token(32);
                 cfg.devices.insert(
                     device_id.to_string(),
-                    Device { name: name.to_string(), token: fresh.clone() },
+                    Device { name: name.to_string(), token: issued.clone() },
                 );
                 store::save(&cfg);
-                (fresh, true)
+                (issued, true)
             }
         };
         drop(cfg);
@@ -200,6 +211,7 @@ fn handle(eng: &Engine, method: &str, path: &str, sid: &str, body: &Value) -> (u
                 body.get("name").and_then(Value::as_str).unwrap_or(""),
                 body.get("nonce").and_then(Value::as_str).unwrap_or(""),
                 body.get("mac").and_then(Value::as_str).unwrap_or(""),
+                body.get("fresh").and_then(Value::as_bool).unwrap_or(false),
             );
             match result {
                 Some(value) => (200, json!({"ok": true, "sid": value["sid"], "device_id": value["device_id"],

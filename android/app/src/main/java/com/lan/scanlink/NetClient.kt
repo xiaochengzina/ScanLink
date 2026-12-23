@@ -70,7 +70,11 @@ object NetClient {
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() }
             conn.disconnect()
-            if (code in 200..299 && text != null) JSONObject(text) else null
+            if (code in 200..299 && text != null) JSONObject(text)
+            else {
+                android.util.Log.w("ScanLink", "HTTP $code from $path: ${text?.take(80)}")
+                null
+            }
         } catch (error: Exception) {
             // Never swallow silently: a wrong-thread or blocked call used to look
             // exactly like "the PC is offline".
@@ -81,13 +85,14 @@ object NetClient {
 
     fun info(ep: Endpoint): JSONObject? = http(ep, "GET", "/info", null, null, 450)
 
-    fun auth(ep: Endpoint, keyB64: String, deviceId: String, deviceName: String): AuthResult? {
+    fun auth(ep: Endpoint, keyB64: String, deviceId: String, deviceName: String, fresh: Boolean): AuthResult? {
         val nonce = http(ep, "GET", "/nonce", null, null, 600)?.optString("nonce") ?: return null
         if (nonce.isEmpty()) return null
         val body = JSONObject()
             .put("device_id", deviceId)
             .put("name", deviceName)
             .put("nonce", nonce)
+            .put("fresh", fresh)
             .put("mac", mac(unb64(keyB64), nonce, deviceId, deviceName))
             .toString()
         val result = http(ep, "POST", "/auth", body, null, 900) ?: return null

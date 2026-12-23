@@ -42,5 +42,14 @@ class PairStore(context: Context) {
     val paired: Boolean
         get() = qrSecret.isNotEmpty()
 
-    fun clear() = prefs.edit().clear().apply()
+    /**
+     * Keeps the device id so that re-pairing after an unbind that happened while the PC
+     * was offline replaces its row instead of adding a second one.
+     */
+    fun clear() {
+        val keep = prefs.getString("device_id", null)
+        val edit = prefs.edit().clear()
+        if (!keep.isNullOrEmpty()) edit.putString("device_id", keep)
+        edit.apply()
+    }
 }
