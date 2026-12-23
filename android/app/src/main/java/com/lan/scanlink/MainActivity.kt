@@ -413,9 +413,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyScanMode() {
         val mode = effectiveMode()
-        val formats = mode.formats()
-        // Null means "no hint", which is what the reader did before this option existed.
-        scanner.setDecoderFactory(if (formats == null) DefaultDecoderFactory() else DefaultDecoderFactory(formats))
+        scanner.setDecoderFactory(DefaultDecoderFactory(mode.formats()))
         // An unbound phone can only pair by scanning the PC's QR code, so 条形码 must not
         // lock the user out of the very code they need. Rather than show a mode that is not
         // the one they picked, the chip waits until there is a pairing to speak of.

@@ -15,7 +15,7 @@ import org.junit.Test
  */
 class ScanModeDecodeTest {
     private fun luminance(format: BarcodeFormat, content: String): RGBLuminanceSource {
-        val matrix = MultiFormatWriter().encode(content, format, 400, 400, null)
+        val matrix = MultiFormatWriter().encode(content, format, 600, 200, null)
         val width = matrix.width
         val height = matrix.height
         val pixels = IntArray(width * height)
@@ -28,20 +28,31 @@ class ScanModeDecodeTest {
     }
 
     private fun read(mode: ScanMode, format: BarcodeFormat, content: String): String? {
-        val factory = mode.formats()?.let { DefaultDecoderFactory(it) } ?: DefaultDecoderFactory()
-        return factory.createDecoder(mapOf<DecodeHintType, Any>()).decode(luminance(format, content))?.text
+        val decoder = DefaultDecoderFactory(mode.formats()).createDecoder(mapOf<DecodeHintType, Any>())
+        return decoder.decode(luminance(format, content))?.text
     }
 
     @Test
-    fun autoReadsBothFamilies() {
+    fun autoStillReadsTheEverydaySet() {
         assertEquals("SCAN-AUTO-42", read(ScanMode.AUTO, BarcodeFormat.QR_CODE, "SCAN-AUTO-42"))
         assertEquals("9781234567897", read(ScanMode.AUTO, BarcodeFormat.EAN_13, "9781234567897"))
+        assertEquals("AB-129", read(ScanMode.AUTO, BarcodeFormat.CODE_128, "AB-129"))
+        assertEquals("99148768", read(ScanMode.AUTO, BarcodeFormat.EAN_8, "99148768"))
     }
 
     @Test
-    fun barcodeModeIgnoresQrCodes() {
-        assertNull(read(ScanMode.BARCODE, BarcodeFormat.QR_CODE, "SCAN-BAR-42"))
-        assertEquals("9781234567897", read(ScanMode.BARCODE, BarcodeFormat.EAN_13, "9781234567897"))
+    fun autoRefusesTheSymbologiesThatCannotBeVerified() {
+        // A phantom numeric string can only come from a reader with no checksum, so refusing
+        // these is the whole point of the default mode.
+        assertNull(read(ScanMode.AUTO, BarcodeFormat.ITF, "12345678"))
+        assertNull(read(ScanMode.AUTO, BarcodeFormat.CODABAR, "A1234567A"))
+        assertNull(read(ScanMode.AUTO, BarcodeFormat.CODE_39, "1234567"))
+    }
+
+    @Test
+    fun barcodeModeStillReadsThemOnDemand() {
+        assertEquals("12345678", read(ScanMode.BARCODE, BarcodeFormat.ITF, "12345678"))
+        assertEquals("1234567", read(ScanMode.BARCODE, BarcodeFormat.CODE_39, "1234567"))
     }
 
     @Test

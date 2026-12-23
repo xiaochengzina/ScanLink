@@ -2,7 +2,7 @@ package com.lan.scanlink
 
 import com.google.zxing.BarcodeFormat
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,8 +13,23 @@ class ScanModeTest {
     )
 
     @Test
-    fun autoLeavesTheReaderUnrestricted() {
-        assertNull(ScanMode.AUTO.formats())
+    fun autoKeepsEveryFormatZxingCanVerify() {
+        val auto = ScanMode.AUTO.formats()
+        for (needed in listOf(
+            BarcodeFormat.QR_CODE, BarcodeFormat.CODE_128, BarcodeFormat.CODE_93,
+            BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.DATA_MATRIX,
+        )) {
+            assertTrue("$auto", needed in auto)
+        }
+    }
+
+    @Test
+    fun autoDropsTheFormatsThatNeverCheckAnything() {
+        val auto = ScanMode.AUTO.formats()
+        for (risky in ScanMode.UNVERIFIED) {
+            assertFalse("$risky must not be in auto", risky in auto)
+        }
+        assertEquals(5, ScanMode.UNVERIFIED.size)
     }
 
     @Test
@@ -29,10 +44,14 @@ class ScanModeTest {
 
     @Test
     fun theTwoListsTogetherCoverEveryKnownFormat() {
-        assertEquals(
-            BarcodeFormat.values().toSet(),
-            (ScanMode.ONE_D + ScanMode.TWO_D).toSet(),
-        )
+        assertEquals(BarcodeFormat.values().toSet(), (ScanMode.ONE_D + ScanMode.TWO_D).toSet())
+    }
+
+    @Test
+    fun escapeHatchModesStillOfferTheRiskyTypes() {
+        assertTrue(BarcodeFormat.ITF in ScanMode.BARCODE.formats())
+        assertTrue(BarcodeFormat.CODABAR in ScanMode.BARCODE.formats())
+        assertTrue(BarcodeFormat.CODE_39 in ScanMode.BARCODE.formats())
     }
 
     @Test
