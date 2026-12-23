@@ -1,6 +1,7 @@
 package com.lan.scanlink
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
@@ -102,6 +103,45 @@ class MainActivity : AppCompatActivity() {
         }
         statusText.setOnClickListener { openStatusMenu() }
         renderClearButton()
+        handleCommandIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleCommandIntent(intent)
+    }
+
+    // adb-triggered entry points; the picker button itself is hidden from the UI.
+    private fun handleCommandIntent(cmd: Intent?) {
+        when (cmd?.getStringExtra("action")) {
+            "pick" -> pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            "inject" -> {
+                val code = cmd.getStringExtra("code")
+                if (code.isNullOrEmpty()) Log.w("ScanLink", "inject needs --es code <text>")
+                else handleCode(code, "manual")
+            }
+            "decode" -> {
+                val path = cmd.getStringExtra("path")
+                if (path.isNullOrEmpty()) {
+                    Log.w("ScanLink", "decode needs --es path <file>")
+                } else {
+                    val bitmap = try { BitmapFactory.decodeFile(path) } catch (error: Exception) {
+                        Log.w("ScanLink", "read failed: ${error.javaClass.simpleName} $path"); null
+                    }
+                    if (bitmap == null) {
+                        Log.w("ScanLink", "decodeFile returned null for $path")
+                    } else {
+                        Log.i("ScanLink", "loaded bitmap ${bitmap.width}x${bitmap.height} from $path")
+                        val code = NetClient.decodeBitmap(bitmap)
+                        bitmap.recycle()
+                        if (code != null) handleCode(code, "image")
+                        else Log.w("ScanLink", "no barcode inside ${'$'}path")
+                    }
+                }
+            }
+        }
+        cmd?.removeExtra("action")
     }
 
     private fun scannerShown(): Boolean = store.paired || pairingMode
