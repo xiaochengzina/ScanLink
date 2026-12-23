@@ -134,10 +134,9 @@ object Label {
     private val KNOWN_KEYS = setOf("S", "P", "D", "M", "C", "G", "F", "R", "N")
 
     /**
-     * A plaintext payload only counts as a label when it carries a serial plus at
-     * least one other known WMS key, so ordinary codes that merely contain "|" and a
-     * colon are never rewritten. Ciphertext needs no such check: only the right key
-     * can turn it into parseable fields at all.
+     * A payload only counts as a label when it carries a serial plus at least one
+     * other known WMS key. The same gate guards the decrypted path: exhaustive probing
+     * found 32 short base32 inputs (AWRA..AWRN) that decode to a bare "S:".
      */
     fun looksLikeWms(rows: List<Field>): Boolean =
         rows.any { it.key == "S" } && rows.count { it.key in KNOWN_KEYS } >= 2
@@ -148,11 +147,15 @@ object Label {
      */
     fun serialOf(code: String): Pair<String, List<Field>?> {
         val rows = when (val outcome = decodeLabel(code, DEFAULT_KEY)) {
-            is Outcome.Plain -> if (looksLikeWms(outcome.rows)) outcome.rows else return code to null
+            is Outcome.Plain -> outcome.rows
             is Outcome.Decrypted -> outcome.rows
             else -> return code to null
         }
-        return (rows.firstOrNull { it.key == "S" }?.value ?: code) to rows
+        if (!looksLikeWms(rows)) return code to null
+        // Short ciphertexts can decode to a bare "S:" by chance; an empty serial must
+        // fall back to the original code rather than type nothing.
+        val serial = rows.firstOrNull { it.key == "S" }?.value.orEmpty()
+        return (if (serial.isEmpty()) code else serial) to rows
     }
 
     private fun Char.isAsciiLetter() = this in 'A'..'Z' || this in 'a'..'z'

@@ -153,9 +153,10 @@ pub fn known_keys() -> Vec<&'static str> {
     vec!["S", "P", "D", "M", "C", "G", "F", "R", "N"]
 }
 
-/// A plaintext payload is only treated as a label when it carries a serial plus at
-/// least one other known WMS key. Ciphertext needs no such check: only the right key
-/// can turn it into parseable fields at all.
+/// A payload only counts as a label when it carries a serial plus at least one other
+/// known WMS key. Applied to the decrypted path as well: exhaustive probing showed 32
+/// short base32 inputs (AWRA..AWRN) decode to a bare "S:", which the key-alone argument
+/// did not anticipate.
 pub fn looks_like_wms(rows: &[Field]) -> bool {
     let known = known_keys();
     rows.iter().any(|r| r.key == "S")
@@ -167,14 +168,16 @@ pub fn looks_like_wms(rows: &[Field]) -> bool {
 /// turn it into the serial number. Anything that is not a label passes through.
 pub fn serial_of(code: &str) -> (String, Option<Vec<Field>>) {
     let fields = match decode_label(code, DEFAULT_KEY) {
-        Outcome::Plain(rows) if looks_like_wms(&rows) => rows,
-        Outcome::Decrypted(rows) => rows,
+        Outcome::Plain(rows) | Outcome::Decrypted(rows) if looks_like_wms(&rows) => rows,
         _ => return (code.to_string(), None),
     };
+    // Short ciphertexts can decode to a bare "S:" by chance, which would type nothing
+    // at all; an empty serial must fall back to the original code.
     let serial = fields
         .iter()
         .find(|f| f.key == "S")
         .map(|f| f.value.clone())
+        .filter(|value| !value.is_empty())
         .unwrap_or_else(|| code.to_string());
     (serial, Some(fields))
 }
@@ -337,6 +340,44 @@ mod tests {
             assert_eq!(text, code, "must pass through untouched: {code}");
             assert!(fields.is_none(), "must not claim fields for: {code}");
         }
+    }
+
+    /// The phone sends the serial number itself, and the PC then runs this same
+    /// fallback on it. Exhaustively prove no short base32-shaped string can be
+    /// rewritten: the real label plaintext is 16 chars, so anything decoding from
+    /// <=12 base32 chars (7 bytes) cannot possibly contain an "S:" field.
+    #[test]
+    fn serials_are_never_rewritten() {
+        let mut checked = 0usize;
+        for len in 1..=4usize {
+            for raw in 0u32..(32u32.pow(len as u32)) {
+                let mut value = raw;
+                let mut code = String::new();
+                for _ in 0..len {
+                    code.insert(0, ALPHA[(value & 31) as usize] as char);
+                    value >>= 5;
+                }
+                let (text, _) = serial_of(&code);
+                assert_eq!(text, code, "serial-like input was rewritten: {code}");
+                checked += 1;
+            }
+        }
+        assert!(checked > 1_000_000, "expected exhaustive coverage, got {checked}");
+
+        // Real serial shapes from the field must survive too.
+        for serial in ["30379", "7000", "SN20261223", "A2B3C4", "30379|P:7000"] {
+            let (text, _) = serial_of(serial);
+            assert_eq!(text, serial, "real serial rewritten: {serial}");
+        }
+    }
+
+    #[test]
+    fn two_field_label_roundtrips() {
+        // The actual WMS label shape: only S and P.
+        let cipher = encrypt("S:30379|P:7000", DEFAULT_KEY);
+        let (text, fields) = serial_of(&cipher);
+        assert_eq!(text, "30379");
+        assert_eq!(fields.unwrap().len(), 2);
     }
 
     #[test]

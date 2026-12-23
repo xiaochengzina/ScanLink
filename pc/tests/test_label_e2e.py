@@ -22,6 +22,7 @@ CASES = [
     ("pipes, non-WMS keys", "MAT:77|LOT:9|SN:12345", "MAT:77|LOT:9|SN:12345"),
     ("single S-ish key", "SN:12345", "SN:12345"),
     ("WMS ciphertext", CIPHER, "SN20261223"),
+    ("real label S+P only", "EWRB4SAXOSX6NT3GMN7M75A", "30379"),
     ("plaintext WMS label", "S:SN88|P:120|M:x", "SN88"),
 ]
 

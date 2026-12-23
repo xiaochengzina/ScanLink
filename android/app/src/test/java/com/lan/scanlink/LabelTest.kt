@@ -124,6 +124,37 @@ class LabelTest {
     }
 
     @Test
+    fun serialsAreNeverRewritten() {
+        var checked = 0
+        for (len in 1..4) {
+            val total = (0 until len).fold(1) { acc, _ -> acc * 32 }
+            for (raw in 0 until total) {
+                var value = raw
+                val builder = StringBuilder()
+                for (i in 0 until len) {
+                    builder.insert(0, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[value and 31])
+                    value = value shr 5
+                }
+                val code = builder.toString()
+                assertEquals("rewritten: $code", code, Label.serialOf(code).first)
+                checked++
+            }
+        }
+        assertTrue(checked > 1000000)
+        for (serial in arrayOf("30379", "7000", "SN20261223", "A2B3C4", "AWRA", "AWRN")) {
+            assertEquals(serial, Label.serialOf(serial).first)
+        }
+    }
+
+    @Test
+    fun twoFieldLabelRoundtrips() {
+        val cipher = Label.encrypt("S:30379|P:7000", Label.DEFAULT_KEY)
+        val (text, rows) = Label.serialOf(cipher)
+        assertEquals("30379", text)
+        assertEquals(2, rows!!.size)
+    }
+
+    @Test
     fun outcomeOrderMatchesPage() {
         assertEquals(Label.Outcome.Empty, Label.decodeLabel("", "k"))
         val plain = Label.decodeLabel("S:SN1", "k")
