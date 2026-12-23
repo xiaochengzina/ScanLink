@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
-import android.graphics.Matrix
 import android.graphics.Outline
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -274,70 +273,83 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Camera1 focus areas are expressed in the preview buffer, so the tap is mapped through
-     * the transform the library already applied to the TextureView instead of re-deriving
-     * rotation and centre-crop here. The direction is chosen by which one turns framingRect
-     * into previewFramingRect; both are the same physical region in the two spaces.
+     * Camera1 focus areas live in the sensor's preview buffer, which is landscape while the
+     * view is portrait, so the axes have to swap.
      *
-     * Measured on a Honor AAK-AN00: previewFramingRect is null and the changeCameraParameters
-     * callback never runs, so nothing here takes effect on that device.
+     * The library's own geometry cannot be used for this. Measured on a Honor AAK-AN00, the
+     * transform it puts on the TextureView implies a fit (scaleY 1.121 = 2098/2351) while the
+     * driver reports a 2360x1080 buffer that would need a centre-crop, and its two framing
+     * rects are square, so no direction check can tell the two mappings apart - both score the
+     * same error. Everything below comes from three numbers that do agree: the view size, the
+     * driver's preview size, and Camera.getCameraInfo().orientation.
      */
     private fun focusAt(x: Float, y: Float) {
         showRing(x, y)
         val texture = textureView() ?: return
-        val forward = Matrix()
-        texture.getTransform(forward)
-        val backward = Matrix(forward)
-        if (!backward.invert(backward)) return
-        val viewRect = scanner.barcodeView.framingRect ?: return
-        val prevRect = scanner.barcodeView.previewFramingRect ?: return
-        val viaForward = floatArrayOf(viewRect.left.toFloat(), viewRect.top.toFloat(), viewRect.right.toFloat(), viewRect.bottom.toFloat())
-        forward.mapPoints(viaForward)
-        val viaBackward = floatArrayOf(viewRect.left.toFloat(), viewRect.top.toFloat(), viewRect.right.toFloat(), viewRect.bottom.toFloat())
-        backward.mapPoints(viaBackward)
-        val want = floatArrayOf(prevRect.left.toFloat(), prevRect.top.toFloat(), prevRect.right.toFloat(), prevRect.bottom.toFloat())
-        fun errorOf(mapped: FloatArray): Float {
-            var total = 0f
-            for (index in 0..3) total += abs(mapped[index] - want[index])
-            return total / 4f
-        }
-        val forwardError = errorOf(viaForward)
-        val backwardError = errorOf(viaBackward)
-        val useForward = forwardError <= backwardError
-        val best = minOf(forwardError, backwardError)
-        if (best > prevRect.width() * 0.2f) {
-            // Neither direction lines up: this device's transform cannot be trusted, and
-            // focusing a wrong point is worse than not reacting to the tap.
-            Log.w("ScanLink", "tap focus refused, no transform direction matches view=$viewRect prev=$prevRect")
-            return
-        }
-        val mapper = if (useForward) forward else backward
-        val point = floatArrayOf(x - texture.left, y - texture.top)
-        mapper.mapPoints(point)
+        val viewWidth = texture.width.toFloat()
+        val viewHeight = texture.height.toFloat()
+        if (viewWidth <= 0f || viewHeight <= 0f) return
+        val rotation = displayRotation()
+        val tapX = x - texture.left
+        val tapY = y - texture.top
         scanner.changeCameraParameters { parameters ->
-            // CameraPreview.getPreviewSize() reports null here even with a live preview; the
-            // driver always knows the buffer it is producing.
+            // CameraPreview.getPreviewSize() reports null on a device with a live preview;
+            // the driver always knows the buffer it is producing.
             val buffer = parameters.previewSize ?: return@changeCameraParameters parameters
-            val slots = parameters.maxNumFocusAreas
-            if (buffer.width <= 0 || buffer.height <= 0 || slots <= 0) return@changeCameraParameters parameters
-            val px = point[0].coerceIn(1f, buffer.width - 2f)
-            val py = point[1].coerceIn(1f, buffer.height - 2f)
-            val half = (minOf(buffer.width, buffer.height) * 0.12f).toInt().coerceAtLeast(2)
-            val left = (px - half).toInt().coerceIn(0, buffer.width - 2)
-            val top = (py - half).toInt().coerceIn(0, buffer.height - 2)
-            val right = (px + half).toInt().coerceIn(left + 2, buffer.width)
-            val bottom = (py + half).toInt().coerceIn(top + 2, buffer.height)
-            fun edge(value: Int, span: Int): Int = value * 2000 / span - 1000
+            val width = buffer.width
+            val height = buffer.height
+            if (width <= 0 || height <= 0 || parameters.maxNumFocusAreas <= 0) return@changeCameraParameters parameters
+            val swapped = rotation == 90 || rotation == 270
+            val wide = if (swapped) height else width
+            val tall = if (swapped) width else height
+            // The buffer is centre-cropped to cover the view, so the visible window sits
+            // inside it offset by half the overflow on each axis.
+            val scale = maxOf(viewWidth / wide, viewHeight / tall)
+            val originX = (tapX + (wide * scale - viewWidth) / 2f) / scale
+            val originY = (tapY + (tall * scale - viewHeight) / 2f) / scale
+            // A square in what the operator sees, not in what the sensor holds.
+            val reach = (0.20f * minOf(viewWidth, viewHeight)) / scale
+            fun toSensor(dx: Float, dy: Float): FloatArray = when (rotation) {
+                90 -> floatArrayOf(dy, height - dx)
+                180 -> floatArrayOf(width - dx, height - dy)
+                270 -> floatArrayOf(width - dy, dx)
+                else -> floatArrayOf(dx, dy)
+            }
+            fun normX(value: Float) = (value * 2000f / width - 1000f).toInt().coerceIn(-1000, 1000)
+            fun normY(value: Float) = (value * 2000f / height - 1000f).toInt().coerceIn(-1000, 1000)
+            val corner = toSensor(originX - reach, originY - reach)
+            val opposite = toSensor(originX + reach, originY + reach)
             val area = android.graphics.Rect(
-                edge(left, buffer.width), edge(top, buffer.height),
-                edge(right, buffer.width), edge(bottom, buffer.height),
+                minOf(normX(corner[0]), normX(opposite[0])), minOf(normY(corner[1]), normY(opposite[1])),
+                maxOf(normX(corner[0]), normX(opposite[0])), maxOf(normY(corner[1]), normY(opposite[1])),
             )
+            if (area.width() <= 0 || area.height() <= 0) return@changeCameraParameters parameters
             val areas = listOf(android.hardware.Camera.Area(area, 1000))
             parameters.focusAreas = areas
             if (parameters.maxNumMeteringAreas > 0) parameters.meteringAreas = areas
-            Log.i("ScanLink", "tap focus px=${px.toInt()},${py.toInt()} area=$area buffer=${buffer.width}x${buffer.height}")
+            Log.i("ScanLink", "tap focus $area buffer=${width}x$height rot=$rotation")
             parameters
         }
+    }
+
+    /** Clockwise degrees from the sensor buffer to the way the preview is shown right now. */
+    private fun displayRotation(): Int {
+        val info = android.hardware.Camera.CameraInfo()
+        var orientation = 90
+        for (id in 0 until android.hardware.Camera.getNumberOfCameras()) {
+            android.hardware.Camera.getCameraInfo(id, info)
+            if (info.facing == android.hardware.Camera.CameraInfo.CAMERA_FACING_BACK) {
+                orientation = info.orientation
+                break
+            }
+        }
+        val device = when (windowManager.defaultDisplay.rotation) {
+            android.view.Surface.ROTATION_90 -> 90
+            android.view.Surface.ROTATION_180 -> 180
+            android.view.Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+        return (orientation - device + 360) % 360
     }
 
     private fun textureView(): android.view.TextureView? {
