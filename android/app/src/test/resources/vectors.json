@@ -1,0 +1,674 @@
+{
+  "algo": "rc4+base32",
+  "salt": "wms-label-v1",
+  "vectors": [
+    {
+      "text": "S:SN001",
+      "key": "wms-label-default",
+      "cipher": "EWRH4NQUOOTQ",
+      "roundtrip_ok": true,
+      "wrong_key": "A\rA޿��"
+    },
+    {
+      "text": "S:SN001",
+      "key": "",
+      "cipher": "KOC27AWYXQBQ",
+      "roundtrip_ok": true,
+      "wrong_key": "7*�js-i"
+    },
+    {
+      "text": "S:SN001",
+      "key": "key-with-dash_123",
+      "cipher": "G32WCMFQM7QQ",
+      "roundtrip_ok": true,
+      "wrong_key": "RZ^�\u001b��"
+    },
+    {
+      "text": "S:SN001",
+      "key": "短",
+      "cipher": "327VQ5LUCOCA",
+      "roundtrip_ok": true,
+      "wrong_key": "�\u0010g�߂�"
+    },
+    {
+      "text": "S:SN001",
+      "key": "a",
+      "cipher": "ZWGLNA5CN3ZQ",
+      "roundtrip_ok": true,
+      "wrong_key": "�#�k\t��"
+    },
+    {
+      "text": "S:SN001|P:1299|M:i5-12400F",
+      "key": "wms-label-default",
+      "cipher": "EWRH4NQUOOT6NT3GMV6MN7ND6LXRGVJ3BE2J34B654",
+      "roundtrip_ok": true,
+      "wrong_key": "A\rA޿��\\���)������)0B$���P"
+    },
+    {
+      "text": "S:SN001|P:1299|M:i5-12400F",
+      "key": "",
+      "cipher": "KOC27AWYXQBVFHIZ5M6YFGDYVGPARFH3OPJI7DB2BE",
+      "roundtrip_ok": true,
+      "wrong_key": "7*�js-i蠝rhݜh�����8�þ�"
+    },
+    {
+      "text": "S:SN001|P:1299|M:i5-12400F",
+      "key": "key-with-dash_123",
+      "cipher": "G32WCMFQM7QS3R4F2KOUEP7OCCUFJE2YIGHCFBFFS4",
+      "roundtrip_ok": true,
+      "wrong_key": "RZ^�\u001b����\u0001K�\u001d;�|���S\n�n�}("
+    },
+    {
+      "text": "S:SN001|P:1299|M:i5-12400F",
+      "key": "短",
+      "cipher": "327VQ5LUCOCKF6AETJU3SVV2KVMVJFDNH5I3VM3SDE",
+      "roundtrip_ok": true,
+      "wrong_key": "�\u0010g�߂�\u0018ŀ\u0003<�R�90��ftA����"
+    },
+    {
+      "text": "S:SN001|P:1299|M:i5-12400F",
+      "key": "a",
+      "cipher": "ZWGLNA5CN3ZUO5OGVWROTZ6PJ7N3OCW3LNZBDROBZI",
+      "roundtrip_ok": true,
+      "wrong_key": "�#�k\t���HB4����#�sv�\u0010b]�\u0019u"
+    },
+    {
+      "text": "S:序列号-01|N:备注 中文符号|G:RTX3060",
+      "key": "wms-label-default",
+      "cipher": "EWRMRQVLUYPA26WT4NR475ND6HXZ7RER322QDYHKCH6QH2ROBOKVTXSIJHOPN4EAB3P2GOLZSQ",
+      "roundtrip_ok": true,
+      "wrong_key": "A\r�*\u00007t�GWz6�񳝆[����M�2��CԸ-\u0016\u0018�d��B?�#ON\u001bP�"
+    },
+    {
+      "text": "S:序列号-01|N:备注 中文符号|G:RTX3060",
+      "key": "",
+      "cipher": "KOCRS5THNG5LSKFMNURIXEDYVKPIIBKRURJRHHHO64CTSPGPWDHL65CMPEZIJHYHBITORQ6TUU",
+      "roundtrip_ok": true,
+      "wrong_key": "7*&����\u0003\u0015(�wԔh��@yZ�C_�6Hby\u0002Y�M�2`�v0PE'�\u0005���"
+    },
+    {
+      "text": "S:序列号-01|N:备注 中文符号|G:RTX3060",
+      "key": "key-with-dash_123",
+      "cipher": "G325PRAPWJMMM4RQKSBEWN7OCOUNQAXSSYH35FDRNHLL5LTHBOA7XJU34JLCE5ULVRRF5E2TG4",
+      "roundtrip_ok": true,
+      "wrong_key": "RZ�,�#2|O���\u00143��\u001c~��\u001f�ֱ���-\u0002��\u0001\u0012��Ɂ�z"
+    },
+    {
+      "text": "S:序列号-01|N:备注 中文符号|G:RTX3060",
+      "key": "短",
+      "cipher": "32765AOLYY6USTNRDR3LAXV2KZM5QBOH5DICNI5G45XZWKEU54HCGMJRRGHNSGW5ZKW5NDDEU4",
+      "roundtrip_ok": true,
+      "wrong_key": "�\u0010�i`WW�p5�#�Z�:0\u001cỵ�j�~X\b�\u0016\u0002ɍbw\u001dj�m՟�=;�M�"
+    },
+    {
+      "text": "S:序列号-01|N:备注 中文符号|G:RTX3060",
+      "key": "a",
+      "cipher": "ZWGAA5Y5XNFKZQDTFO66B36PJTNTXG3RRTZY3VIVGSQY3C2GA55A43UQWUYTQK3W6VJAGCWLWM",
+      "roundtrip_ok": true,
+      "wrong_key": "�#?��* \u0016������ ���z����͋�͵�!�O(�Vu��4���(��"
+    },
+    {
+      "text": "A:x|B:y|C:c",
+      "key": "wms-label-default",
+      "cipher": "G6RFKBDGPHX6NXDGG4",
+      "roundtrip_ok": true,
+      "wrong_key": "S\rj���\\��"
+    },
+    {
+      "text": "A:x|B:y|C:c",
+      "key": "",
+      "cipher": "IGCYJMFKWZFVFDQZXE",
+      "roundtrip_ok": true,
+      "wrong_key": "%*�X\u0001'!賝 "
+    },
+    {
+      "text": "A:x|B:y|C:c",
+      "key": "key-with-dash_123",
+      "cipher": "ET2UUAWCNWUS3VEFQA",
+      "roundtrip_ok": true,
+      "wrong_key": "@Zu�i�×�\u0001\u0019"
+    },
+    {
+      "text": "A:x|B:y|C:c",
+      "key": "短",
+      "cipher": "ZS7XGRYGDHGKF2YEZA",
+      "roundtrip_ok": true,
+      "wrong_key": "�\u0010L����\u0018րQ"
+    },
+    {
+      "text": "A:x|B:y|C:c",
+      "key": "a",
+      "cipher": "36GJ3MOQMS5UOZWG74",
+      "roundtrip_ok": true,
+      "wrong_key": "�#�Y{���[Bf"
+    },
+    {
+      "text": "?nocolon",
+      "key": "wms-label-default",
+      "cipher": "JH3EEG2LF747I",
+      "roundtrip_ok": true,
+      "wrong_key": "-Y}�ྒྷN"
+    },
+    {
+      "text": "?nocolon",
+      "key": "",
+      "cipher": "H7IZHL4H4BOUA",
+      "roundtrip_ok": true,
+      "wrong_key": "[~�G,q7�"
+    },
+    {
+      "text": "?nocolon",
+      "key": "key-with-dash_123",
+      "cipher": "LKQV2HPPHO7T6",
+      "roundtrip_ok": true,
+      "wrong_key": ">\u000eb�D�Յ"
+    },
+    {
+      "text": "?nocolon",
+      "key": "短",
+      "cipher": "WLVWIWBLJ7NLA",
+      "roundtrip_ok": true,
+      "wrong_key": "�D[��ް\n"
+    },
+    {
+      "text": "?nocolon",
+      "key": "a",
+      "cipher": "UHMIVLX5GKWVK",
+      "roundtrip_ok": true,
+      "wrong_key": "�w�FV���"
+    },
+    {
+      "text": "ABC:1",
+      "key": "wms-label-default",
+      "cipher": "G7NG4QQV",
+      "roundtrip_ok": true,
+      "wrong_key": "SuQ��"
+    },
+    {
+      "text": "ABC:1",
+      "key": "",
+      "cipher": "IH6375WZ",
+      "roundtrip_ok": true,
+      "wrong_key": "%R�\u001er"
+    },
+    {
+      "text": "ABC:1",
+      "key": "key-with-dash_123",
+      "cipher": "ESGXCRFR",
+      "roundtrip_ok": true,
+      "wrong_key": "@\"N�\u001a"
+    },
+    {
+      "text": "ABC:1",
+      "key": "短",
+      "cipher": "ZTDUQALV",
+      "roundtrip_ok": true,
+      "wrong_key": "�hw��"
+    },
+    {
+      "text": "ABC:1",
+      "key": "a",
+      "cipher": "372KN55D",
+      "roundtrip_ok": true,
+      "wrong_key": "�[�\u001f\b"
+    },
+    {
+      "text": "ABCD:1",
+      "key": "wms-label-default",
+      "cipher": "G7NG4PA6OI",
+      "roundtrip_ok": true,
+      "wrong_key": "SuQԵ�"
+    },
+    {
+      "text": "ABCD:1",
+      "key": "",
+      "cipher": "IH637CGSXU",
+      "roundtrip_ok": true,
+      "wrong_key": "%R�`y,"
+    },
+    {
+      "text": "ABCD:1",
+      "key": "key-with-dash_123",
+      "cipher": "ESGXCOV2MY",
+      "roundtrip_ok": true,
+      "wrong_key": "@\"N�\u0011�"
+    },
+    {
+      "text": "ABCD:1",
+      "key": "短",
+      "cipher": "ZTDUQ736CI",
+      "roundtrip_ok": true,
+      "wrong_key": "�hw�Ճ"
+    },
+    {
+      "text": "ABCD:1",
+      "key": "a",
+      "cipher": "372KNCNIN4",
+      "roundtrip_ok": true,
+      "wrong_key": "�[�a\u0003�"
+    },
+    {
+      "text": "S:1||P:2",
+      "key": "wms-label-default",
+      "cipher": "EWRBYBCYCOWKQ",
+      "roundtrip_ok": true,
+      "wrong_key": "A\r#���\u0012"
+    },
+    {
+      "text": "S:1||P:2",
+      "key": "",
+      "cipher": "KOC43MEU3QEBY",
+      "roundtrip_ok": true,
+      "wrong_key": "7*�X?Mb�"
+    },
+    {
+      "text": "S:1||P:2",
+      "key": "key-with-dash_123",
+      "cipher": "G32QGAX4A7VGG",
+      "roundtrip_ok": true,
+      "wrong_key": "RZ<�W���"
+    },
+    {
+      "text": "S:1||P:2",
+      "key": "短",
+      "cipher": "327TURZYOOH6Y",
+      "roundtrip_ok": true,
+      "wrong_key": "�\u0010\u0005����V"
+    },
+    {
+      "text": "S:1||P:2",
+      "key": "a",
+      "cipher": "ZWGNJMPOB34AS",
+      "roundtrip_ok": true,
+      "wrong_key": "�#�YE���"
+    },
+    {
+      "text": "",
+      "key": "wms-label-default",
+      "cipher": "",
+      "roundtrip_ok": true,
+      "wrong_key": ""
+    },
+    {
+      "text": "",
+      "key": "",
+      "cipher": "",
+      "roundtrip_ok": true,
+      "wrong_key": ""
+    },
+    {
+      "text": "",
+      "key": "key-with-dash_123",
+      "cipher": "",
+      "roundtrip_ok": true,
+      "wrong_key": ""
+    },
+    {
+      "text": "",
+      "key": "短",
+      "cipher": "",
+      "roundtrip_ok": true,
+      "wrong_key": ""
+    },
+    {
+      "text": "",
+      "key": "a",
+      "cipher": "",
+      "roundtrip_ok": true,
+      "wrong_key": ""
+    },
+    {
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "key": "wms-label-default",
+      "cipher": "B3QFKAC4HPXOFZZEFQ3IPPFHY6WQEGDOIB7NDODW2EUJ2BGRSRAYOQ57Q3MMTMVKEL76Q4JX3RMFECMTLVYUXS2ZMXRPT6ZYPNG7OPH2LRCK7JJ7L2N4WVNJD25W7MVGHEBKZGZBJEZIEJQMAORM7PG7WXRL3VP5AJVLMG6OS6BXAPAEJEKWVKDR3MKBE4LC5GOHK7ETIUQIMFL2ONECQHK2X3SCC4J27DAULPTNSONWRLPZJE6HVT6LX3MLSOG354TFX6XM36NGINKXVXG7MQLDAAWG24GTQEHPPO3IZMSQNE5EAGJZ3ZFEY7RSBJEX",
+      "roundtrip_ok": true,
+      "wrong_key": "jOj����Xڠ�cظ����de\u000bn���nO�:G���\u0005�e�}}�\u000fo\u0005S\u001e��Ǳ������xF\\�k�\u0015�%�Fj���!8�\u0002{ܙ\u0002����\u0012o�l��D����(uѕ2��$\bi�*V⿼x@����k�^^R!\u001a}�(w{Y\u001d����\u0017�����d�d�)~��r��\u0019D��8���Z��Pc=�ޛ��\u0015�m��\u001b�FZ�ja��\t*<��i�\u000e��^\u0000:f\u001c"
+    },
+    {
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "key": "",
+      "cipher": "PDDYJNEQ6RFFNNK3UJ34HWL4TTOBTWNOHKMMHRDSG7IKPURQF4NGD2N3WY3LXXJNEYDKHC455UIK4NUPKTZONAM4NNAAO3WVEPZYMCSXZJPASHVRQGHDYZ4F2QV2S77BZYU2OF557QQPOLV4K6DWMW6KK3H2SXZ4E7EL47MBH7UMOY46N35M4A4VGAURLVTJCQL62OIKSVEBOKTQA675SENIDE7YF4Y6PLMMYDI4DN23YOBCGXXSUOYFOH6JGEBFRCMUJGC7SMIO7UQPEUOQMJVKO3LCZHHJBUXXGCT36LOUVN3DRFVAFH6Z65JNLYNZ",
+      "roundtrip_ok": true,
+      "wrong_key": "\u001ch�\\;e ��;\"��l�ݥ�q��������\t� ��Ur\u000f\u0012o\u000b�N����;���\u0014R�!�ڸ�\t3xd��}\\�Ks\u00144��.�L_τ\u0010���v~����B6=����p��\u0000\u000f��=U�&_�[\u0016'#V��U���8`�\u001f�f\u0017�\u0016#��\f_C\u0011����SX�}\u000e�J��\u0014x^������<O\u0001��T\u0010X��m��\u0014m!\u0007���@zC�0�p�0�\u0010�ęn��#2"
+    },
+    {
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "key": "key-with-dash_123",
+      "cipher": "DW3UUBXYF6UCT36HTPLQG7XKEXVELXQNBDCG5THNVEBSAQEYSRKSKO3MFVJB2NFBQBBBLWY5P4EOMEOAVT5M6LIZHMRIXJXAUXHFKD4VYBPSJLJJNGC7HGBFRPQBVT6G3MXQAZ5RXJDFABUCR67JQZZIKID4B6DZD6RFSFMX67BMIORKL4QN7GLIHR6LIKTXJRUPDWTSX63ML55YH662ZB4BITPRQ2VI6QH2X2OOGMRFOPIJMYAT5SEXYYZ5JXMADIUK5C7FLKCGOMUJRSTEZNM75WQBIFM2JUCN4OL7VY64SWCFITTWNPDJVH3VB2HX",
+      "roundtrip_ok": true,
+      "wrong_key": "y\u0018u�S��C\u0002�\\z�I���\u0006C�\"�5\u0016d`~\u000e��d}@�\u0016������47�s��\u000b\u001c{\u0015��4\u0001<�E��Jw]����?\u0000/����\u0005�E��0\u0018A��\u000fϼ\nߒ4�\u001f5���g�J\u0017V��nuJ��/\u0003W\u0005K�՞�\u0018��8�߮\u0014Vi�Q�وzh=����*��a�$\u0000��@S�m\u0001w��\u00124_���y4��t!�W??��k�p�l2�B\u0016,���)0\u0014J*|"
+    },
+    {
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "key": "短",
+      "cipher": "6X6XGQZ4LPG2NUCG2MR7QF56MANULWJYOYN7N6Z2E65ALRTLODNP3LGGI2FOMWHX42GZ3RBK55I5Q2TKUJBEP34QBSH2PMUIOZF43MSGNDZUVBQC2M3Y4OEEANRPEECHE5TEDGYPP6WXWZXLBAZJ7YY7BEN6BQ6DSGY7EVNK2RDSH6BVSW4R6HT3SI5SOWUB46VUWTFIYLKZR6O6LSDW2DJOYSORJWX6VUKSGE543YBILAOWFDPQEJT4X6YLEI6VSC6PGB6UQ6FGMVNBTHLQRK7WKCB2AMBDGAOPHL4IZCMBQVFFL5NMXTZHYWCRBRO2",
+      "roundtrip_ok": true,
+      "wrong_key": "�RL��ʧ\u001c��Jv�\u0013�\fr��3=\u000b����E��VY����R���\u001dp�\u0003��M�\u001c\u0005���-�\u0015\u0018\u0015Tf�/)�����F�}�/f\u0005\u0004�\"��\u0004\u0012A��j���C����(�$�5�L'�i��{���\u000bɁD�u�\\\u0016$M¯�e���.��c���8,1'\u0002M�3\n7^���<e'9Х�T�\u0019��\u0005�Ι�Q!��jHKt�\u001a0�s��S\n�\"N�7 X�g\\f\n\u0007Q"
+    },
+    {
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "key": "a",
+      "cipher": "43HJ3NPKE25EGXME4TUKRJWLPKM2MR4OCI4F3DMJ6R2BGZNZTCXNB43HPI2QO2K43FZEQQUF7PTE4GM7M7PGDZCBDEFF32PHA2YUM6RSSI5KPVEB3JH36LZGTTV5EITDZSCNC3GNGMYFTDJN4DGMZ6IMJWZIJAZX4X3ZOR67R7SQXXVY6D6PUVK2D6W42HXRDKIC2DY6HM67VLZAGTHJGJPWKESGA4XHUNMLS7BAJS3IDPHARFGQP6WZIOKSP5B427F25E4Y6XPEB7LG52LR7OUMDGI6GMVPC7X77U4AABFVGU7T5IRG3YXMJ2VQRGGX",
+      "roundtrip_ok": true,
+      "wrong_key": "�a�]A���`\u0000}����\u0016�b;�Y(\u0011�QK\u0013S[/�-��K�q��\u001e��`��{ۡ��8���ʐ�N;\u0016:���%8b�CO�L����$�\u0006\u0012j�價nH\u0014e`������d{A�)5�20�]\u0000��o@�\f�.1͡-B\u000etVj\u0007�G�gi˻DD��5?j�\"d��3c�Yh9����0D��n�\nI�w�V�{2\u0002f�\u0018�����[�DiI��X����H\u0012Z\\"
+    },
+    {
+      "text": "价格:12",
+      "key": "wms-label-default",
+      "cipher": "SIRZVHUE76WKXLI",
+      "roundtrip_ok": true,
+      "wrong_key": "���v/n�\u0011�"
+    },
+    {
+      "text": "价格:12",
+      "key": "",
+      "cipher": "4QCEWKSIGAEB77Y",
+      "roundtrip_ok": true,
+      "wrong_key": "��t��b��"
+    },
+    {
+      "text": "价格:12",
+      "key": "key-with-dash_123",
+      "cipher": "QF2ILGBA5PVGBJI",
+      "roundtrip_ok": true,
+      "wrong_key": "�ۺp�z�ژ"
+    },
+    {
+      "text": "价格:12",
+      "key": "短",
+      "cipher": "NE7LZXPET6H67GQ",
+      "roundtrip_ok": true,
+      "wrong_key": "\r��5O\u000e�U�"
+    },
+    {
+      "text": "价格:12",
+      "key": "a",
+      "cipher": "PIGVEKZS4L4AUFY",
+      "roundtrip_ok": true,
+      "wrong_key": "\u001e�mÙs��*"
+    },
+    {
+      "text": "S:a:b:c",
+      "key": "wms-label-default",
+      "cipher": "EWREYQSGPH2Q",
+      "roundtrip_ok": true,
+      "wrong_key": "A\rs���"
+    },
+    {
+      "text": "S:a:b:c",
+      "key": "",
+      "cipher": "KOCZ35UKWZIQ",
+      "roundtrip_ok": true,
+      "wrong_key": "7*�\u001e!';"
+    },
+    {
+      "text": "S:a:b:c",
+      "key": "key-with-dash_123",
+      "cipher": "G32VGRHCNWZQ",
+      "roundtrip_ok": true,
+      "wrong_key": "RZl�I��"
+    },
+    {
+      "text": "S:a:b:c",
+      "key": "短",
+      "cipher": "327WUAJGDHLA",
+      "roundtrip_ok": true,
+      "wrong_key": "�\u0010U鍈�"
+    },
+    {
+      "text": "S:a:b:c",
+      "key": "a",
+      "cipher": "ZWGIJ57QMSQQ",
+      "roundtrip_ok": true,
+      "wrong_key": "�#�\u001f[��"
+    },
+    {
+      "text": "N:tab\there",
+      "key": "wms-label-default",
+      "cipher": "HCRFSGKGJL7P73JZ",
+      "roundtrip_ok": true,
+      "wrong_key": "\\\rf��۔Eн"
+    },
+    {
+      "text": "N:tab\there",
+      "key": "",
+      "cipher": "J2CYRLMKQVNEXP2G",
+      "roundtrip_ok": true,
+      "wrong_key": "**�E!\u00140��"
+    },
+    {
+      "text": "N:tab\there",
+      "key": "key-with-dash_123",
+      "cipher": "FP2UMH7CL24DJZO2",
+      "roundtrip_ok": true,
+      "wrong_key": "OZy�I�Ҏ�^"
+    },
+    {
+      "text": "N:tab\there",
+      "key": "短",
+      "cipher": "YO7X6WRGFLO3XWS3",
+      "roundtrip_ok": true,
+      "wrong_key": "�\u0010@����\u0001��"
+    },
+    {
+      "text": "N:tab\there",
+      "key": "a",
+      "cipher": "2CGJDLHQK6VF4V4Z",
+      "roundtrip_ok": true,
+      "wrong_key": "�#�D[���j\u001d"
+    },
+    {
+      "text": "S:éèê",
+      "key": "wms-label-default",
+      "cipher": "EWRO5UPH5NKTA",
+      "roundtrip_ok": true,
+      "wrong_key": "A\r�9Lz?�"
+    },
+    {
+      "text": "S:éèê",
+      "key": "",
+      "cipher": "KOCT6ZJLETYYI",
+      "roundtrip_ok": true,
+      "wrong_key": "7*\u0000����>"
+    },
+    {
+      "text": "S:éèê",
+      "key": "key-with-dash_123",
+      "cipher": "G327DV2D74J7W",
+      "roundtrip_ok": true,
+      "wrong_key": "RZ�?�nyA"
+    },
+    {
+      "text": "S:éèê",
+      "key": "短",
+      "cipher": "3274REUHRN3HI",
+      "roundtrip_ok": true,
+      "wrong_key": "�\u0010�z,\u001a\u001c�"
+    },
+    {
+      "text": "S:éèê",
+      "key": "a",
+      "cipher": "ZWGCMZCR6YAZC",
+      "roundtrip_ok": true,
+      "wrong_key": "�#\u0019��gk+"
+    }
+  ],
+  "b32": [
+    {
+      "n": 0,
+      "hex": "",
+      "enc": "",
+      "back": ""
+    },
+    {
+      "n": 1,
+      "hex": "0b",
+      "enc": "BM",
+      "back": "0b"
+    },
+    {
+      "n": 2,
+      "hex": "0b30",
+      "enc": "BMYA",
+      "back": "0b30"
+    },
+    {
+      "n": 3,
+      "hex": "0b3055",
+      "enc": "BMYFK",
+      "back": "0b3055"
+    },
+    {
+      "n": 4,
+      "hex": "0b30557a",
+      "enc": "BMYFK6Q",
+      "back": "0b30557a"
+    },
+    {
+      "n": 5,
+      "hex": "0b30557a9f",
+      "enc": "BMYFK6U7",
+      "back": "0b30557a9f"
+    },
+    {
+      "n": 6,
+      "hex": "0b30557a9fc4",
+      "enc": "BMYFK6U7YQ",
+      "back": "0b30557a9fc4"
+    },
+    {
+      "n": 7,
+      "hex": "0b30557a9fc4e9",
+      "enc": "BMYFK6U7YTUQ",
+      "back": "0b30557a9fc4e9"
+    },
+    {
+      "n": 8,
+      "hex": "0b30557a9fc4e90e",
+      "enc": "BMYFK6U7YTUQ4",
+      "back": "0b30557a9fc4e90e"
+    },
+    {
+      "n": 9,
+      "hex": "0b30557a9fc4e90e33",
+      "enc": "BMYFK6U7YTUQ4MY",
+      "back": "0b30557a9fc4e90e33"
+    },
+    {
+      "n": 10,
+      "hex": "0b30557a9fc4e90e3358",
+      "enc": "BMYFK6U7YTUQ4M2Y",
+      "back": "0b30557a9fc4e90e3358"
+    },
+    {
+      "n": 11,
+      "hex": "0b30557a9fc4e90e33587d",
+      "enc": "BMYFK6U7YTUQ4M2YPU",
+      "back": "0b30557a9fc4e90e33587d"
+    },
+    {
+      "n": 12,
+      "hex": "0b30557a9fc4e90e33587da2",
+      "enc": "BMYFK6U7YTUQ4M2YPWRA",
+      "back": "0b30557a9fc4e90e33587da2"
+    },
+    {
+      "n": 13,
+      "hex": "0b30557a9fc4e90e33587da2c7",
+      "enc": "BMYFK6U7YTUQ4M2YPWRMO",
+      "back": "0b30557a9fc4e90e33587da2c7"
+    },
+    {
+      "n": 14,
+      "hex": "0b30557a9fc4e90e33587da2c7ec",
+      "enc": "BMYFK6U7YTUQ4M2YPWRMP3A",
+      "back": "0b30557a9fc4e90e33587da2c7ec"
+    },
+    {
+      "n": 15,
+      "hex": "0b30557a9fc4e90e33587da2c7ec11",
+      "enc": "BMYFK6U7YTUQ4M2YPWRMP3AR",
+      "back": "0b30557a9fc4e90e33587da2c7ec11"
+    },
+    {
+      "n": 16,
+      "hex": "0b30557a9fc4e90e33587da2c7ec1136",
+      "enc": "BMYFK6U7YTUQ4M2YPWRMP3ARGY",
+      "back": "0b30557a9fc4e90e33587da2c7ec1136"
+    },
+    {
+      "n": 17,
+      "hex": "0b30557a9fc4e90e33587da2c7ec11365b",
+      "enc": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNQ",
+      "back": "0b30557a9fc4e90e33587da2c7ec11365b"
+    },
+    {
+      "n": 18,
+      "hex": "0b30557a9fc4e90e33587da2c7ec11365b80",
+      "enc": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYA",
+      "back": "0b30557a9fc4e90e33587da2c7ec11365b80"
+    },
+    {
+      "n": 19,
+      "hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5",
+      "enc": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJI",
+      "back": "0b30557a9fc4e90e33587da2c7ec11365b80a5"
+    },
+    {
+      "n": 20,
+      "hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5ca",
+      "enc": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK",
+      "back": "0b30557a9fc4e90e33587da2c7ec11365b80a5ca"
+    },
+    {
+      "n": 21,
+      "hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef",
+      "enc": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54",
+      "back": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef"
+    },
+    {
+      "n": 22,
+      "hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14",
+      "enc": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KA",
+      "back": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14"
+    },
+    {
+      "n": 23,
+      "hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef1439",
+      "enc": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDS",
+      "back": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef1439"
+    },
+    {
+      "n": 24,
+      "hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e",
+      "enc": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXQ",
+      "back": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e"
+    }
+  ],
+  "strip": [
+    {
+      "input": "s:n001",
+      "output": "93"
+    },
+    {
+      "input": "AB=CDE",
+      "output": "004432"
+    },
+    {
+      "input": "1234",
+      "output": "d6"
+    },
+    {
+      "input": "ME==",
+      "output": "61"
+    },
+    {
+      "input": "  NBUQ  \n",
+      "output": "6869"
+    },
+    {
+      "input": "中文",
+      "output": ""
+    }
+  ]
+}

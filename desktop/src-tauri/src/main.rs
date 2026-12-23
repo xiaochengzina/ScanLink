@@ -3,6 +3,7 @@
 mod engine;
 mod gate;
 mod keytype;
+mod label;
 mod proto;
 mod store;
 
@@ -93,36 +94,58 @@ fn start_services(runtime: &Arc<Runtime>) {
     }
 }
 
+/// One code -> config -> label resolution -> focus gate -> typed or clipboard.
+/// Shared by the windowed and headless entry points so they cannot drift apart.
+fn route_scan(engine: &Arc<engine::Engine>, code: &str, src: &str, device: &str) -> Value {
+    let (typing, enter, whitelist, mode, key, field) = {
+        let cfg = engine.cfg.lock().unwrap();
+        (
+            cfg.typing_enabled,
+            cfg.enter_suffix,
+            cfg.focus_whitelist.clone(),
+            cfg.label_mode.clone(),
+            cfg.label_key.clone(),
+            cfg.label_field.clone(),
+        )
+    };
+    let (text, fields) = label::resolve(code, &mode, &key, &field);
+    let focused = gate::foreground_process();
+    let mut units = 0usize;
+    let mut copied = false;
+    let routed = match (typing, gate::allowed(&whitelist, &focused)) {
+        (false, _) => "disabled",
+        (true, true) => {
+            units = keytype::type_text(&text, enter);
+            "typed"
+        }
+        (true, false) => {
+            copied = gate::copy_to_clipboard(&text);
+            "clipboard"
+        }
+    };
+    let rows: Vec<Value> = fields
+        .as_ref()
+        .map(|rows| {
+            rows.iter()
+                .map(|f| json!({"key": f.key, "label": f.label, "value": f.value}))
+                .collect()
+        })
+        .unwrap_or_default();
+    let summary = json!({
+        "route": routed, "focused": focused, "copied": copied, "whitelist": whitelist,
+        "mode": mode, "typed_text": text, "fields": rows, "typed_units": units,
+        "raw": code, "src": src, "device": device,
+    });
+    *engine.delivery.lock().unwrap() = Some(summary.clone());
+    summary
+}
+
 fn install_scan_hook(runtime: &Arc<Runtime>, emitter: &AppHandle) {
     let cb_engine = runtime.cfg.clone();
     let app = emitter.clone();
     *runtime.cfg.on_scan.lock().unwrap() = Some(Box::new(move |code: &str, src: &str, device: &str| {
-        let (typing, enter, whitelist) = {
-            let cfg = cb_engine.cfg.lock().unwrap();
-            (cfg.typing_enabled, cfg.enter_suffix, cfg.focus_whitelist.clone())
-        };
-        let focused = gate::foreground_process();
-        let mut units = 0usize;
-        let mut copied = false;
-        let routed = match (typing, gate::allowed(&whitelist, &focused)) {
-            (false, _) => "disabled",
-            (true, true) => {
-                units = keytype::type_text(code, enter);
-                "typed"
-            }
-            (true, false) => {
-                copied = gate::copy_to_clipboard(code);
-                "clipboard"
-            }
-        };
-        *cb_engine.delivery.lock().unwrap() = Some(json!({
-            "route": routed, "focused": focused, "copied": copied, "whitelist": whitelist,
-        }));
-        let _ = app.emit(
-            "scan",
-            json!({"code": code, "src": src, "device": device,
-                   "typed": units, "route": routed, "focused": focused, "copied": copied}),
-        );
+        let summary = route_scan(&cb_engine, code, src, device);
+        let _ = app.emit("scan", summary);
     }));
 }
 
@@ -241,7 +264,36 @@ fn status(app: AppHandle, state: State<'_, Arc<Runtime>>) -> Value {
         Some(value) => value.clone(),
         None => Value::Null,
     };
+    {
+        let cfg = state.cfg.cfg.lock().unwrap();
+        info["label_mode"] = json!(cfg.label_mode);
+        info["label_key"] = json!(cfg.label_key);
+        info["label_field"] = json!(cfg.label_field);
+    }
     info
+}
+
+#[tauri::command]
+fn set_label(
+    state: State<'_, Arc<Runtime>>,
+    mode: Option<String>,
+    key: Option<String>,
+    field: Option<String>,
+) -> Value {
+    let mut cfg = state.cfg.cfg.lock().unwrap();
+    if let Some(value) = mode {
+        if matches!(value.as_str(), "raw" | "plain" | "field") {
+            cfg.label_mode = value;
+        }
+    }
+    if let Some(value) = key {
+        cfg.label_key = value;
+    }
+    if let Some(value) = field {
+        cfg.label_field = value.trim().to_uppercase();
+    }
+    store::save(&cfg);
+    json!({"label_mode": cfg.label_mode, "label_key": cfg.label_key, "label_field": cfg.label_field})
 }
 
 #[tauri::command]
@@ -317,21 +369,8 @@ fn run_headless() {
     {
         let eng = engine.clone();
         *engine.on_scan.lock().unwrap() = Some(Box::new(move |code: &str, src: &str, device: &str| {
-            let (typing, enter, whitelist) = {
-                let cfg = eng.cfg.lock().unwrap();
-                (cfg.typing_enabled, cfg.enter_suffix, cfg.focus_whitelist.clone())
-            };
-            let focused = gate::foreground_process();
-            let route = if !typing {
-                "disabled"
-            } else if gate::allowed(&whitelist, &focused) {
-                keytype::type_text(code, enter);
-                "typed"
-            } else {
-                gate::copy_to_clipboard(code);
-                "clipboard"
-            };
-            println!("[scan] {code}  src={src} dev={device} route={route} focused={focused:?}");
+            let summary = route_scan(&eng, code, src, device);
+            println!("[scan] {code} -> {}", summary["route"]);
             let _ = std::io::stdout().flush();
         }));
     }
@@ -389,7 +428,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            pair_payload, status, set_flags, set_whitelist, set_autostart, hide_to_tray, unpair
+            pair_payload, status, set_flags, set_whitelist, set_autostart, set_label, hide_to_tray, unpair
         ])
         .build(tauri::generate_context!())
         .expect("error while building scanlink")
