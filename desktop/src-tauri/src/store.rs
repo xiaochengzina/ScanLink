@@ -62,7 +62,7 @@ pub fn load() -> Config {
     let path = config_path().join("config.json");
     if let Ok(raw) = std::fs::read_to_string(&path) {
         if let Ok(cfg) = serde_json::from_str::<Config>(&raw) {
-            if !cfg.secret.is_empty() {
+            if crate::proto::unb64(&cfg.secret).len() == 32 {
                 return cfg;
             }
         }

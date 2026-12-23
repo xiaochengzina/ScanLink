@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::net::UdpSocket;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -15,6 +16,7 @@ const NONCE_TTL: Duration = Duration::from_secs(60);
 const SESSION_TTL: Duration = Duration::from_secs(12 * 3600);
 const PRESENCE_TTL: Duration = Duration::from_secs(20);
 const MAX_CODE: usize = 4096;
+pub const MAX_BODY: u64 = 65_536;
 
 type Callback = dyn Fn(&str, &str, &str) + Send + Sync;
 
@@ -53,6 +55,9 @@ impl Engine {
     fn prune(&self, now: Instant) {
         self.nonces.lock().unwrap().retain(|_, t| now.duration_since(*t) < NONCE_TTL);
         self.sessions.lock().unwrap().retain(|_, (_, t)| now.duration_since(*t) < SESSION_TTL);
+        // Without this, every phone reinstall (each gets a fresh device id) leaves a
+        // presence row that online() has to rescan forever.
+        self.presence.lock().unwrap().retain(|_, t| now.duration_since(*t) < PRESENCE_TTL * 30);
     }
 
     pub fn issue_nonce(&self) -> String {
@@ -251,7 +256,15 @@ pub fn serve_http(eng: Arc<Engine>, port: u16, stop: Arc<AtomicBool>) -> std::io
         let mut request = match server.recv_timeout(Duration::from_millis(300)) {
             Ok(Some(request)) => request,
             Ok(None) => continue,
-            Err(_) => break,
+            // A transient accept error must not end ingestion: the GUI build cannot show
+            // stderr, so breaking here would leave a healthy-looking but deaf server.
+            Err(_) => {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(100));
+                continue;
+            }
         };
         let method = request.method().as_str().to_string();
         let path = request.url().split('?').next().unwrap_or("/").to_string();
@@ -261,8 +274,36 @@ pub fn serve_http(eng: Arc<Engine>, port: u16, stop: Arc<AtomicBool>) -> std::io
             .find(|h| h.field.equiv("X-Sid"))
             .map(|h| h.value.to_string())
             .unwrap_or_default();
-        let mut raw = String::new();
-        let _ = request.as_reader().read_to_string(&mut raw);
+        // Bound the read: Content-Length is attacker-controlled, and leaving an unread
+        // remainder on a kept-alive connection makes it parse as the next request line.
+        let mut raw = Vec::new();
+        let mut too_large = false;
+        {
+            let reader = request.as_reader();
+            let mut chunk = [0u8; 8192];
+            loop {
+                match reader.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        raw.extend_from_slice(&chunk[..n]);
+                        if raw.len() as u64 > MAX_BODY {
+                            too_large = true;
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+        }
+        if too_large {
+            let _ = request.respond(
+                Response::from_string(r#"{"ok":false,"error":"too_large"}"#)
+                    .with_status_code(413)
+                    .with_header(ctype.clone()),
+            );
+            continue;
+        }
+        let raw = String::from_utf8_lossy(&raw).into_owned();
         let body: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
         let (status, payload) = handle(&eng, &method, &path, &sid, &body);
         let _ = request

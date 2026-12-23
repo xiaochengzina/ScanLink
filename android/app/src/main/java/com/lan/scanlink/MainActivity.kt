@@ -60,8 +60,10 @@ class MainActivity : AppCompatActivity() {
     private var pairingMode = false
     private var torchOn = false
     private var sending = false
+    private var generation = 0
     private var lockedCode: String? = null
     private var rejectedByPc = false
+    private var resumed = false
     private var tone: ToneGenerator? = null
 
     private val callback = object : BarcodeCallback {
@@ -71,14 +73,28 @@ class MainActivity : AppCompatActivity() {
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) return@registerForActivityResult
-        val bitmap = try {
-            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-        } catch (error: Exception) {
-            null
+        decodeOffMain(uri.toString(), "stream")
+    }
+
+    private fun decodeOffMain(target: String, mode: String) {
+        executor.execute {
+            val bitmap = try {
+                if (mode == "stream") {
+                    contentResolver.openInputStream(android.net.Uri.parse(target))
+                        ?.use { BitmapFactory.decodeStream(it) }
+                } else {
+                    BitmapFactory.decodeFile(target)
+                }
+            } catch (error: Exception) {
+                Log.w("ScanLink", "image read failed: ${error.javaClass.simpleName}")
+                null
+            }
+            val code = bitmap?.let { NetClient.decodeBitmap(it) }
+            bitmap?.recycle()
+            ui.post {
+                if (code != null) handleCode(code, "image") else toast(getString(R.string.no_code_in_image))
+            }
         }
-        val code = bitmap?.let { NetClient.decodeBitmap(it) }
-        bitmap?.recycle()
-        if (code != null) handleCode(code, "image") else toast(getString(R.string.no_code_in_image))
     }
 
     private val requestCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -153,18 +169,7 @@ class MainActivity : AppCompatActivity() {
                 if (path.isNullOrEmpty()) {
                     Log.w("ScanLink", "decode needs --es path <file>")
                 } else {
-                    val bitmap = try { BitmapFactory.decodeFile(path) } catch (error: Exception) {
-                        Log.w("ScanLink", "read failed: ${error.javaClass.simpleName} $path"); null
-                    }
-                    if (bitmap == null) {
-                        Log.w("ScanLink", "decodeFile returned null for $path")
-                    } else {
-                        Log.i("ScanLink", "loaded bitmap ${bitmap.width}x${bitmap.height} from $path")
-                        val code = NetClient.decodeBitmap(bitmap)
-                        bitmap.recycle()
-                        if (code != null) handleCode(code, "image")
-                        else Log.w("ScanLink", "no barcode inside ${'$'}path")
-                    }
+                    decodeOffMain(path, "file")
                 }
             }
         }
@@ -211,7 +216,7 @@ class MainActivity : AppCompatActivity() {
         checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
     private fun maybeResumeScanner() {
-        if (!scannerShown()) return
+        if (!resumed || !scannerShown()) return
         if (hasCamera()) {
             scanner.resume()
             scheduleBracketFit()
@@ -248,12 +253,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         render()
         if (store.paired && sid == null && !connecting) connectAsync()
         if (store.paired) startHeartbeat()
     }
 
     override fun onPause() {
+        resumed = false
         scanner.pause()
         stopHeartbeat()
         releaseMulticast()
@@ -285,17 +292,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun sendCode(code: String, src: String) {
-        if (sending) return
+        if (sending) {
+            notify(code, "dup")
+            return
+        }
         sending = true
+        val gen = ++generation
         // The phone is the primary decoder: what leaves the device is the serial
         // number, not the ciphertext. Locking still uses the raw scanned code so
         // that the same physical label is never reported twice.
-        val rows = when (val outcome = Label.decodeLabel(code, Label.DEFAULT_KEY)) {
-            is Label.Outcome.Plain -> outcome.rows
-            is Label.Outcome.Decrypted -> outcome.rows
-            else -> emptyList()
-        }
-        val payload = rows.firstOrNull { it.key == "S" }?.value ?: code
+        val (payload, found) = Label.serialOf(code)
+        val rows = found ?: emptyList()
         renderFields(rows)
         showPill(payload, ok = true)
         executor.execute {
@@ -315,6 +322,12 @@ class MainActivity : AppCompatActivity() {
             }
             ui.post {
                 sending = false
+                // The operator may have hit 清除 while this was in flight; re-latching
+                // would silently swallow the same code with no pill to clear.
+                if (gen != generation) {
+                    render()
+                    return@post
+                }
                 if (sent) {
                     lockedCode = code
                     notify(payload, "ok")
@@ -329,6 +342,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun clearResult() {
+        generation++
         lockedCode = null
         pill.visibility = View.GONE
         fieldsScroll.visibility = View.GONE
@@ -397,7 +411,7 @@ class MainActivity : AppCompatActivity() {
             "fail" -> { beep(ToneGenerator.TONE_PROP_NACK, 220); buzz(longArrayOf(0, 90, 90, 90), -1) }
             "dup" -> buzz(longArrayOf(0, 22), -1)
         }
-        Log.i("ScanLink", "feedback $kind for $code")
+        Log.i("ScanLink", "feedback $kind")
     }
 
     private fun beep(toneId: Int, ms: Int) {
@@ -425,6 +439,8 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         tone?.release()
         tone = null
+        stopHeartbeat()
+        releaseMulticast()
         super.onDestroy()
     }
 

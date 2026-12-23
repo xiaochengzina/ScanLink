@@ -1,6 +1,7 @@
 package com.lan.scanlink
 
 import android.graphics.Bitmap
+import android.util.Log
 import android.util.Base64
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -30,7 +31,13 @@ object NetClient {
 
     fun b64(raw: ByteArray): String = Base64.encodeToString(raw, B64_FLAGS)
 
-    fun unb64(text: String): ByteArray = Base64.decode(text, B64_FLAGS)
+    /** A malformed stored value must not kill the executor thread. */
+    fun unb64(text: String): ByteArray = try {
+        Base64.decode(text, B64_FLAGS)
+    } catch (error: IllegalArgumentException) {
+        Log.w("ScanLink", "value is not base64url")
+        ByteArray(0)
+    }
 
     fun token(size: Int): String {
         val buf = ByteArray(size)
@@ -72,7 +79,7 @@ object NetClient {
             conn.disconnect()
             if (code in 200..299 && text != null) JSONObject(text)
             else {
-                android.util.Log.w("ScanLink", "HTTP $code from $path: ${text?.take(80)}")
+                android.util.Log.w("ScanLink", "HTTP $code from $path")
                 null
             }
         } catch (error: Exception) {
@@ -86,6 +93,8 @@ object NetClient {
     fun info(ep: Endpoint): JSONObject? = http(ep, "GET", "/info", null, null, 450)
 
     fun auth(ep: Endpoint, keyB64: String, deviceId: String, deviceName: String, fresh: Boolean): AuthResult? {
+        val key = unb64(keyB64)
+        if (key.isEmpty()) return null
         val nonce = http(ep, "GET", "/nonce", null, null, 600)?.optString("nonce") ?: return null
         if (nonce.isEmpty()) return null
         val body = JSONObject()
@@ -93,7 +102,7 @@ object NetClient {
             .put("name", deviceName)
             .put("nonce", nonce)
             .put("fresh", fresh)
-            .put("mac", mac(unb64(keyB64), nonce, deviceId, deviceName))
+            .put("mac", mac(key, nonce, deviceId, deviceName))
             .toString()
         val result = http(ep, "POST", "/auth", body, null, 900) ?: return null
         val sid = result.optString("sid")

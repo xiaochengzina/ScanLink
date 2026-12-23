@@ -33,7 +33,8 @@ pub fn foreground_process() -> Option<String> {
         if queried.is_err() {
             return None;
         }
-        let path = String::from_utf16_lossy(&buffer[..size as usize]);
+        let taken = (size as usize).min(buffer.len());
+        let path = String::from_utf16_lossy(&buffer[..taken]);
         path.rsplit(['\\', '/']).next().map(|name| name.to_lowercase())
     }
 }
@@ -48,9 +49,9 @@ pub fn allowed(whitelist: &[String], current: &Option<String>) -> bool {
         return true;
     }
     match current {
-        Some(name) => whitelist
-            .iter()
-            .any(|rule| rule.to_lowercase() == *name || name.ends_with(&rule.to_lowercase())),
+        // Exact basename only. A suffix match would let the rule "notepad.exe" also
+        // approve "fake-notepad.exe", which defeats the point of the gate.
+        Some(name) => whitelist.iter().any(|rule| rule.to_lowercase() == *name),
         None => false,
     }
 }

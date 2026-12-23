@@ -94,6 +94,12 @@ fn start_services(runtime: &Arc<Runtime>) {
     }
 }
 
+/// CR/LF would submit a form even when the operator left "补回车" off, and BS/ESC can
+/// edit or cancel whatever the focused app is doing. Only printable content is injected.
+fn printable_only(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).collect()
+}
+
 /// One code -> config -> label resolution -> focus gate -> typed or clipboard.
 /// Shared by the windowed and headless entry points so they cannot drift apart.
 fn route_scan(engine: &Arc<engine::Engine>, code: &str, src: &str, device: &str) -> Value {
@@ -101,7 +107,9 @@ fn route_scan(engine: &Arc<engine::Engine>, code: &str, src: &str, device: &str)
         let cfg = engine.cfg.lock().unwrap();
         (cfg.typing_enabled, cfg.enter_suffix, cfg.focus_whitelist.clone())
     };
-    let (text, fields) = label::serial_of(code);
+    let (resolved, fields) = label::serial_of(code);
+    let text = printable_only(&resolved);
+    let dropped = text.chars().count() != resolved.chars().count();
     let focused = gate::foreground_process();
     let mut units = 0usize;
     let mut copied = false;
@@ -126,7 +134,7 @@ fn route_scan(engine: &Arc<engine::Engine>, code: &str, src: &str, device: &str)
         .unwrap_or_default();
     let summary = json!({
         "route": routed, "focused": focused, "copied": copied, "whitelist": whitelist,
-        "typed_text": text, "fields": rows, "typed_units": units,
+        "typed_text": text, "fields": rows, "typed_units": units, "stripped_control": dropped,
         "raw": code, "src": src, "device": device,
     });
     *engine.delivery.lock().unwrap() = Some(summary.clone());
@@ -167,17 +175,17 @@ fn show_main_window(app: &AppHandle) {
 }
 
 /// Closing the window tears down the WebView2 processes but keeps the service alive.
-fn attach_close_handler(app: &AppHandle, window: &tauri::WebviewWindow) {
-    let killer = app.clone();
+fn attach_close_handler(_app: &AppHandle, window: &tauri::WebviewWindow) {
+    // Destroy this exact window. Looking it up by name after the delay would tear down a
+    // window the user reopened from the tray inside that window.
+    let target = window.clone();
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
-            let app = killer.clone();
+            let doomed = target.clone();
             thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(150));
-                if let Some(win) = app.get_webview_window(WINDOW) {
-                    let _ = win.destroy();
-                }
+                let _ = doomed.destroy();
             });
         }
     });
@@ -408,4 +416,23 @@ fn main() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::printable_only;
+
+    fn from_codes(codes: &[u32]) -> String {
+        codes.iter().filter_map(|c| char::from_u32(*c)).collect()
+    }
+
+    #[test]
+    fn control_characters_are_not_injected() {
+        // B E CR LF A  ->  CR and LF must never reach the focused window
+        assert_eq!(printable_only(&from_codes(&[0x42, 0x45, 0x0D, 0x0A, 0x41])), "BEA");
+        // a TAB b BEL c ESC d
+        assert_eq!(printable_only(&from_codes(&[0x61, 0x09, 0x62, 0x07, 0x63, 0x1B, 0x64])), "abcd");
+        assert_eq!(printable_only("正常中文 SN-1"), "正常中文 SN-1");
+        assert_eq!(printable_only(""), "");
+    }
 }
