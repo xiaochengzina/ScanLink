@@ -44,6 +44,8 @@ import org.json.JSONObject
 import java.net.URLDecoder
 import java.util.concurrent.Executors
 
+private const val DOUBLE_TAP_MS = 300L
+
 class MainActivity : AppCompatActivity() {
     private lateinit var store: PairStore
     private lateinit var scanner: DecoratedBarcodeView
@@ -66,6 +68,7 @@ class MainActivity : AppCompatActivity() {
     private var sending = false
     private var generation = 0
     private var lockedCode: String? = null
+    private var chipTapAt = 0L
     private var rejectedByPc = false
     private var resumed = false
     private var tone: ToneGenerator? = null
@@ -143,6 +146,7 @@ class MainActivity : AppCompatActivity() {
             pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
         findViewById<View>(R.id.btn_settings).setOnClickListener { openSettings() }
+        modeChip.setOnClickListener { onChipTap() }
         findViewById<View>(R.id.btn_clear).setOnClickListener { clearResult() }
         findViewById<View>(R.id.btn_torch).setOnClickListener {
             torchOn = !torchOn
@@ -254,22 +258,7 @@ class MainActivity : AppCompatActivity() {
         lp.leftMargin = inset + rect.left
         lp.topMargin = inset + rect.top
         brackets.layoutParams = lp
-        brackets.post { placeModeChip() }
         Log.i("ScanLink", "framing rect ${rect.width()}x${rect.height()} at ${rect.left},${rect.top}")
-    }
-
-    /** The chip rides just above the brackets, so it has to follow every refit. */
-    private fun placeModeChip() {
-        val density = resources.displayMetrics.density
-        val gap = (10 * density).toInt()
-        modeChip.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-        val lp = modeChip.layoutParams as FrameLayout.LayoutParams
-        val above = brackets.top - gap - modeChip.measuredHeight
-        val top = if (above < gap) gap else above
-        if (lp.topMargin != top) {
-            lp.topMargin = top
-            modeChip.layoutParams = lp
-        }
     }
 
     private fun applyScanMode() {
@@ -288,7 +277,6 @@ class MainActivity : AppCompatActivity() {
                 ScanMode.QRCODE -> R.string.mode_qrcode
             }
         )
-        brackets.post { placeModeChip() }
     }
 
     private fun effectiveMode(): ScanMode = if (store.paired) ScanMode.of(store.scanMode) else ScanMode.AUTO
@@ -344,6 +332,28 @@ class MainActivity : AppCompatActivity() {
     private fun setScanMode(mode: ScanMode) {
         store.scanMode = mode.key()
         applyScanMode()
+    }
+
+    /**
+     * Two taps, not one. The chip sits inside the aiming area, so a single stray brush
+     * while the phone is being lined up on a label must not change what gets decoded.
+     * 300 ms is the platform's own double-tap window; ViewConfiguration's getter is newer
+     * than minSdk 26, so the number is spelled out.
+     */
+    private fun onChipTap() {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - chipTapAt > DOUBLE_TAP_MS) {
+            chipTapAt = now
+            return
+        }
+        chipTapAt = 0L
+        setScanMode(
+            when (ScanMode.of(store.scanMode)) {
+                ScanMode.AUTO -> ScanMode.BARCODE
+                ScanMode.BARCODE -> ScanMode.QRCODE
+                ScanMode.QRCODE -> ScanMode.AUTO
+            }
+        )
     }
 
     override fun onResume() {

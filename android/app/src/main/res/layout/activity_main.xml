@@ -120,13 +120,19 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="top|center_horizontal"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="14dp"
                 android:background="@drawable/bg_mode_chip"
-                android:paddingHorizontal="9dp"
-                android:paddingVertical="3dp"
+                android:clickable="true"
+                android:contentDescription="@string/mode_switch"
+                android:focusable="true"
+                android:gravity="center"
+                android:minWidth="112dp"
+                android:minHeight="44dp"
+                android:paddingHorizontal="18dp"
+                android:paddingVertical="9dp"
                 android:text="@string/mode_auto"
                 android:textColor="@color/chip_text"
-                android:textSize="11sp" />
+                android:textSize="15sp" />
 
             <FrameLayout
                 android:id="@+id/bracket_box"
