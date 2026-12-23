@@ -23,6 +23,8 @@ import android.view.WindowManager
 import android.view.ViewOutlineProvider
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
@@ -46,6 +48,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var clearBtn: TextView
     private lateinit var brackets: FrameLayout
+    private lateinit var fieldsScroll: ScrollView
+    private lateinit var fieldsList: LinearLayout
     private val executor = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
     private var endpoint: Endpoint? = null
@@ -94,6 +98,8 @@ class MainActivity : AppCompatActivity() {
         statusText = findViewById(R.id.tv_status)
         clearBtn = findViewById(R.id.btn_clear)
         brackets = findViewById(R.id.bracket_box)
+        fieldsScroll = findViewById(R.id.fields_scroll)
+        fieldsList = findViewById(R.id.fields_list)
         for (name in arrayOf("zxing_viewfinder_view", "zxing_status_view")) {
             val id = resources.getIdentifier(name, "id", packageName)
             if (id != 0) findViewById<View?>(id)?.visibility = View.GONE
@@ -297,7 +303,15 @@ class MainActivity : AppCompatActivity() {
                 sending = false
                 if (sent) {
                     lockedCode = code
-                    showPill(code, ok = true)
+                    val outcome = Label.decodeLabel(code, store.labelKey)
+                    val rows = when (outcome) {
+                        is Label.Outcome.Plain -> outcome.rows
+                        is Label.Outcome.Decrypted -> outcome.rows
+                        else -> emptyList()
+                    }
+                    renderFields(rows)
+                    val primary = rows.firstOrNull { it.key == "S" }?.value
+                    showPill(primary ?: code, ok = true)
                     notify(code, "ok")
                 } else {
                     showPill(getString(R.string.send_failed_short) + "  " + code, ok = false)
@@ -311,7 +325,39 @@ class MainActivity : AppCompatActivity() {
     private fun clearResult() {
         lockedCode = null
         pill.visibility = View.GONE
+        fieldsScroll.visibility = View.GONE
+        fieldsList.removeAllViews()
         renderClearButton()
+    }
+
+    private fun renderFields(rows: List<Label.Field>) {
+        fieldsList.removeAllViews()
+        if (rows.isEmpty()) {
+            fieldsScroll.visibility = View.GONE
+            return
+        }
+        val density = resources.displayMetrics.density
+        for (row in rows.take(6)) {
+            val line = LinearLayout(this)
+            line.orientation = LinearLayout.HORIZONTAL
+            val label = TextView(this).apply {
+                text = row.label
+                setTextColor(getColor(R.color.muted))
+                textSize = 13f
+                layoutParams = LinearLayout.LayoutParams((84 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+            }
+            val value = TextView(this).apply {
+                text = row.value.ifEmpty { "—" }
+                setTextColor(getColor(R.color.ink))
+                textSize = 14f
+                isSingleLine = true
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            line.addView(label)
+            line.addView(value)
+            fieldsList.addView(line)
+        }
+        fieldsScroll.visibility = View.VISIBLE
     }
 
     private fun flashPill(text: String, ok: Boolean) {
@@ -481,13 +527,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun openStatusMenu() {
         val options = if (store.paired) {
-            arrayOf(getString(R.string.manual_title), getString(R.string.repair))
+            arrayOf(getString(R.string.manual_title), getString(R.string.label_key_title), getString(R.string.repair))
         } else {
             arrayOf(getString(R.string.manual_title))
         }
         AlertDialog.Builder(this)
             .setItems(options) { _, which ->
-                if (options[which] == getString(R.string.manual_title)) askManualIp() else confirmUnpair()
+                when (options[which]) {
+                    getString(R.string.manual_title) -> askManualIp()
+                    getString(R.string.label_key_title) -> askLabelKey()
+                    else -> confirmUnpair()
+                }
             }
             .show()
     }
@@ -524,6 +574,18 @@ class MainActivity : AppCompatActivity() {
                 store.lastIp = input.text.toString().trim()
                 connectAsync()
             }
+            .show()
+    }
+
+    private fun askLabelKey() {
+        val input = EditText(this)
+        input.hint = getString(R.string.label_key_hint)
+        input.setText(store.labelKey)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.label_key_title)
+            .setView(input)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.ok) { _, _ -> store.labelKey = input.text.toString() }
             .show()
     }
 

@@ -35,6 +35,13 @@ class PairStore(context: Context) {
         get() = prefs.getInt("last_port", NetClient.PORT)
         set(value) = prefs.edit().putInt("last_port", value).apply()
 
+    var labelKey: String
+        get() {
+            val value = prefs.getString("label_key", null)
+            return if (value == null) Label.DEFAULT_KEY else value
+        }
+        set(value) = prefs.edit().putString("label_key", value).apply()
+
     var deviceName: String
         get() = prefs.getString("device_name", "") ?: ""
         set(value) = prefs.edit().putString("device_name", value).apply()

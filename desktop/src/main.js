@@ -36,18 +36,45 @@ function escapeHtml(value) {
   ));
 }
 
+function renderFields(delivery) {
+  const table = $("fields");
+  const rows = (delivery && delivery.fields) || [];
+  if (!rows.length) {
+    table.hidden = true;
+    table.innerHTML = "";
+    $("typed-hint") && $("typed-hint").remove();
+    return;
+  }
+  table.hidden = false;
+  table.innerHTML = "<tbody>" + rows
+    .map((r) => `<tr class="${r.key === "?" ? "fallback" : ""}"><th>${escapeHtml(r.label)}</th><td>${
+      escapeHtml(r.value) || "—"}</td></tr>`)
+    .join("") + "</tbody>";
+  let hint = document.getElementById("typed-hint");
+  if (!hint) {
+    hint = document.createElement("div");
+    hint.id = "typed-hint";
+    hint.className = "typed-hint";
+    table.after(hint);
+  }
+  hint.innerHTML = `实际打进窗口：<b>${escapeHtml(delivery.typed_text || "")}</b>`;
+}
+
 function renderLast(last, delivery) {
   $("last-code").textContent = last ? last.code : "—";
   $("last-src").textContent = last
-    ? `来源 ${last.src} · 设备 ${last.device}${delivery && delivery.focused ? " · 前台 " + delivery.focused : ""}`
+    ? `原文 ${last.code}`
     : "";
   const route = $("route");
   if (!delivery) {
     route.innerHTML = "";
+    renderFields(null);
     return;
   }
   const labels = { typed: "已打进焦点窗口", clipboard: "白名单拦截 · 已放剪贴板", disabled: "注入已关闭" };
-  route.innerHTML = `<span class="tag ${delivery.route}">${labels[delivery.route] || delivery.route}</span>`;
+  route.innerHTML = `<span class="tag ${delivery.route}">${labels[delivery.route] || delivery.route}</span>`
+    + (delivery.focused ? ` <span class="src">前台 ${escapeHtml(delivery.focused)}</span>` : "");
+  renderFields(delivery);
 }
 
 async function refresh() {
@@ -60,6 +87,9 @@ async function refresh() {
     $("pcaddr").textContent = `${st.ip}:${st.port}`;
     renderDevices(st.device_list || [], online);
     renderLast(st.last, st.delivery);
+    setMode(st.label_mode || "raw");
+    if (document.activeElement !== $("f-key")) $("f-key").value = st.label_key || "";
+    if (document.activeElement !== $("f-field")) $("f-field").value = st.label_field || "S";
     $("f-typing").checked = !!st.typing_enabled;
     $("f-enter").checked = !!st.enter_suffix;
     if (document.activeElement !== $("f-autostart")) {
@@ -117,7 +147,38 @@ async function toggleAutostart() {
   refresh();
 }
 
+let mode = "raw";
+
+function setMode(next) {
+  mode = next;
+  document.querySelectorAll("#mode-seg button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.mode === next);
+  });
+  $("field-row").hidden = next !== "field";
+}
+
+async function saveLabel() {
+  if (!invoke) return;
+  const res = await invoke("set_label", {
+    mode,
+    key: $("f-key").value,
+    field: $("f-field").value,
+  });
+  setMode(res.label_mode);
+  const note = $("label-note");
+  note.textContent = res.label_mode === "raw"
+    ? "当前「原样上报」：把扫到的原始内容打进窗口。"
+    : res.label_mode === "plain"
+      ? "当前「解出全文」：解密后的完整字段串打进窗口。"
+      : `当前「只取字段」：只把 ${res.label_field} 的值打进窗口。`;
+  refresh();
+}
+
 function bind() {
+  document.querySelectorAll("#mode-seg button").forEach((b) => {
+    b.addEventListener("click", () => setMode(b.dataset.mode));
+  });
+  $("save-label").addEventListener("click", saveLabel);
   $("f-typing").addEventListener("change", pushFlags);
   $("f-autostart").addEventListener("change", toggleAutostart);
   $("to-tray").addEventListener("click", () => invoke && invoke("hide_to_tray"));

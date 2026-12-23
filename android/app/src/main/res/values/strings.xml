@@ -31,5 +31,7 @@
     <string name="scan_title">扫码输入</string>
     <string name="manual_entry">手动输入</string>
     <string name="manual_code_hint">直接输入条码内容</string>
+    <string name="label_key_title">标签解密密钥</string>
+    <string name="label_key_hint">留空则按明文标签处理</string>
     <string name="need_camera">需要相机权限才能扫码</string>
 </resources>

@@ -142,7 +142,7 @@ button {
 .tag.typed { background: #eaf6ef; color: #1f7a45; }
 .tag.clipboard { background: #fff3e6; color: #a4562a; }
 .tag.disabled { background: #f1f1f1; color: var(--muted); }
-.src { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.src { margin-top: 6px; color: var(--muted); font-size: 12px; word-break: break-all; }
 
 .row {
   display: flex;
@@ -165,6 +165,40 @@ button {
 }
 .wl input[type="text"]:focus { outline: none; border-color: var(--brand); }
 .wl .solid { margin-top: 9px; }
+
+.seg { display: flex; gap: 6px; margin-bottom: 4px; }
+.seg button {
+  flex: 1;
+  background: #f2f2f2;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  border-radius: 9px;
+  padding: 9px 6px;
+  font-size: 13px;
+}
+.seg button.on { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
+
+.fields { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+.fields th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 400;
+  width: 5.5em;
+  padding: 7px 8px 7px 0;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.fields td {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+  word-break: break-all;
+}
+.fields tr:last-child th, .fields tr:last-child td { border-bottom: none; }
+.fields .fallback td { color: var(--muted); font-weight: 400; }
+
+.typed-hint { margin-top: 10px; font-size: 12px; color: var(--muted); word-break: break-all; }
+.typed-hint b { color: var(--ink); }
 
 .notice { margin-top: 12px; font-size: 12px; color: var(--bad); min-height: 16px; }
 .notice.ok { color: var(--muted); }

@@ -153,6 +153,24 @@
                     android:src="@drawable/viewfinder_corner" />
             </FrameLayout>
 
+            <ScrollView
+                android:id="@+id/fields_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:layout_marginHorizontal="14dp"
+                android:layout_marginBottom="84dp"
+                android:background="@drawable/bg_fields_card"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/fields_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp" />
+            </ScrollView>
+
             <TextView
                 android:id="@+id/tv_result"
                 android:layout_width="wrap_content"
