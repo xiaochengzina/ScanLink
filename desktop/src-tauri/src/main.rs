@@ -312,14 +312,6 @@ fn hide_to_tray(app: AppHandle) -> Value {
     json!({"ok": true})
 }
 
-#[tauri::command]
-fn unpair(state: State<'_, Arc<Runtime>>, device_id: String) -> Value {
-    let mut cfg = state.cfg.cfg.lock().unwrap();
-    let removed = cfg.devices.remove(&device_id).is_some();
-    store::save(&cfg);
-    json!({"ok": removed})
-}
-
 fn run_headless() {
     use std::io::Write;
     let cfg = store::load();
@@ -392,7 +384,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            pair_payload, status, set_flags, set_whitelist, set_autostart, hide_to_tray, unpair
+            pair_payload, status, set_flags, set_whitelist, set_autostart, hide_to_tray
         ])
         .build(tauri::generate_context!())
         .expect("error while building scanlink")

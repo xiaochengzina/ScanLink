@@ -99,8 +99,9 @@ def run(base, cfg_path, label="impl"):
     check("heartbeat ok", status == 200 and body.get("device_id") == dev_a, f"http={status}")
 
     dev_b = f"conf-b-{uuid.uuid4().hex[:8]}"
-    status, _ = pair(base, secret, dev_b, "ConfB")
-    check("second device pairs", status == 200, f"http={status}")
+    status, body_b = pair(base, secret, dev_b, "ConfB")
+    sid_b0 = body_b.get("sid", "")
+    check("second device pairs", status == 200 and sid_b0, f"http={status}")
 
     reply = udp_probe(int(base.rsplit(":", 1)[-1]))
     check("udp discovery answers", reply.get("svc") == "scanlink" and reply.get("port"), str(reply)[:90])
@@ -109,10 +110,22 @@ def run(base, cfg_path, label="impl"):
     status2, _ = request(base, "GET", "/hb", sid=sid)
     check("bye drops session", status == 200 and status2 == 401, f"hb={status2}")
 
+    # Unbinding is phone-initiated: /unpair must remove the device row itself.
+    status, _ = request(base, "POST", "/unpair", {}, sid=sid_b0)
+    status2, _ = request(base, "GET", "/hb", sid=sid_b0)
+    check("unpair accepted", status == 200 and status2 == 401, f"post={status} hb={status2}")
+    time.sleep(0.2)
+    after = json.loads(pathlib.Path(cfg_path).read_text("utf-8"))
+    check("unpair removed the device row", dev_b not in after["devices"],
+          f"still present: {dev_b in after['devices']}")
+    status, _ = request(base, "POST", "/unpair", {})
+    check("unpair needs auth", status == 401, f"http={status}")
+
     time.sleep(0.2)
     persisted = pathlib.Path(cfg_path).read_text("utf-8")
     check("config stores no scanned codes", marker not in persisted)
-    check("config keeps both devices", dev_a in persisted and dev_b in persisted)
+    # dev_b was unpaired above, so only dev_a must remain.
+    check("config keeps the un-unpaired device", dev_a in persisted and dev_b not in persisted)
     check("scan counter monotonic", first_n >= 1)
     print(f"--- {label}: {'ALL PASS' if not FAILURES else str(len(FAILURES)) + ' FAILED'}\n")
     return 1 if FAILURES else 0

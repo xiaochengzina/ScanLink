@@ -548,16 +548,20 @@ class MainActivity : AppCompatActivity() {
             .setMessage(R.string.unpair_body)
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.ok) { _, _ ->
-                endpoint?.let { ep -> sid?.let { NetClient.bye(ep, it) } }
+                // Tell the PC, otherwise its device list keeps a row that can no longer
+                // be removed from the PC side. Must run off the main thread.
+                val ep = endpoint
+                val current = sid
                 store.clear()
                 endpoint = null
                 sid = null
                 pairingMode = false
                 lockedCode = null
                 pill.visibility = View.GONE
-                lockedCode = null
-                pill.visibility = View.GONE
                 render()
+                if (ep != null && current != null) {
+                    executor.execute { NetClient.unpair(ep, current) }
+                }
             }
             .show()
     }

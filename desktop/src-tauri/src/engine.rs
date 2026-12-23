@@ -129,6 +129,19 @@ impl Engine {
         self.sessions.lock().unwrap().remove(sid);
     }
 
+    /// Unbinding is owned by the phone: it forgets its local pairing and asks the PC
+    /// to forget it too, otherwise stale device rows pile up with no way to remove
+    /// them from the PC side.
+    pub fn forget_device(&self, sid: &str) -> Option<String> {
+        let device_id = self.touch(sid)?;
+        self.sessions.lock().unwrap().retain(|_, (id, _)| *id != device_id);
+        self.presence.lock().unwrap().remove(&device_id);
+        let mut cfg = self.cfg.lock().unwrap();
+        cfg.devices.remove(&device_id);
+        store::save(&cfg);
+        Some(device_id)
+    }
+
     pub fn online(&self) -> Vec<Value> {
         let now = Instant::now();
         let cfg = self.cfg.lock().unwrap();
@@ -197,6 +210,10 @@ fn handle(eng: &Engine, method: &str, path: &str, sid: &str, body: &Value) -> (u
         ("POST", "/bye") => {
             eng.drop_session(sid);
             (200, json!({"ok": true}))
+        }
+        ("POST", "/unpair") => match eng.forget_device(sid) {
+            Some(device_id) => (200, json!({"ok": true, "device_id": device_id})),
+            None => (401, json!({"ok": false, "error": "needs_auth"})),
         }
         _ => (404, json!({"ok": false, "error": "not_found"})),
     }

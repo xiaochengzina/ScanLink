@@ -72,6 +72,9 @@ object NetClient {
             conn.disconnect()
             if (code in 200..299 && text != null) JSONObject(text) else null
         } catch (error: Exception) {
+            // Never swallow silently: a wrong-thread or blocked call used to look
+            // exactly like "the PC is offline".
+            android.util.Log.w("ScanLink", "http $method $path failed: ${error.javaClass.simpleName}")
             null
         }
     }
@@ -104,6 +107,9 @@ object NetClient {
     fun bye(ep: Endpoint, sid: String) {
         http(ep, "POST", "/bye", "{}", sid, 600)
     }
+
+    /** Asks the PC to forget this device; unbinding is initiated from the phone only. */
+    fun unpair(ep: Endpoint, sid: String): Boolean = http(ep, "POST", "/unpair", "{}", sid, 900) != null
 
     fun discover(port: Int, timeoutMs: Int = 700): List<Endpoint> {
         val found = LinkedHashMap<String, Endpoint>()
