@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
 import android.media.AudioManager
+import android.media.ToneGenerator
+import android.util.Log
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
@@ -48,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private var torchOn = false
     private var sending = false
     private var lockedCode: String? = null
+    private var tone: ToneGenerator? = null
 
     private val callback = object : BarcodeCallback {
         override fun barcodeResult(result: BarcodeResult) = handleCode(result.text, "camera")
@@ -149,6 +152,7 @@ class MainActivity : AppCompatActivity() {
             if (applyPairing(code)) {
                 pairingMode = false
                 toast(getString(R.string.paired_ok))
+                notify(code, "ok")
                 render()
                 connectAsync()
             } else {
@@ -156,7 +160,10 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        if (code == lockedCode) return
+        if (code == lockedCode) {
+            notify(code, "dup")
+            return
+        }
         if (sending) return
         sendCode(code, src)
     }
@@ -183,9 +190,10 @@ class MainActivity : AppCompatActivity() {
                 if (sent) {
                     lockedCode = code
                     showPill(code, ok = true)
-                    feedback()
+                    notify(code, "ok")
                 } else {
                     showPill(getString(R.string.send_failed_short) + "  " + code, ok = false)
+                    notify(code, "fail")
                 }
                 render()
             }
@@ -222,16 +230,41 @@ class MainActivity : AppCompatActivity() {
         renderClearButton()
     }
 
-    private fun feedback() {
-        try {
-            (getSystemService(AUDIO_SERVICE) as AudioManager).playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
-        } catch (ignored: Exception) {
+    private fun notify(code: String, kind: String) {
+        when (kind) {
+            "ok" -> { beep(ToneGenerator.TONE_PROP_ACK, 140); buzz(longArrayOf(0, 45), -1) }
+            "fail" -> { beep(ToneGenerator.TONE_PROP_NACK, 220); buzz(longArrayOf(0, 90, 90, 90), -1) }
+            "dup" -> buzz(longArrayOf(0, 22), -1)
         }
+        Log.i("ScanLink", "feedback $kind for $code")
+    }
+
+    private fun beep(toneId: Int, ms: Int) {
         try {
-            (getSystemService(VIBRATOR_SERVICE) as Vibrator)
-                .vibrate(VibrationEffect.createOneShot(60, VibrationEffect.DEFAULT_AMPLITUDE))
-        } catch (ignored: Exception) {
+            if (tone == null) tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
+            tone?.startTone(toneId, ms)
+        } catch (error: Exception) {
+            Log.w("ScanLink", "tone unavailable: ${error.javaClass.simpleName}")
         }
+    }
+
+    private fun buzz(pattern: LongArray, repeat: Int) {
+        try {
+            val vibrator = getSystemService(VIBRATOR_SERVICE) as Vibrator
+            if (!vibrator.hasVibrator()) {
+                Log.w("ScanLink", "device has no vibrator")
+                return
+            }
+            vibrator.vibrate(VibrationEffect.createWaveform(pattern, repeat))
+        } catch (error: Exception) {
+            Log.w("ScanLink", "vibrate unavailable: ${error.javaClass.simpleName}")
+        }
+    }
+
+    override fun onDestroy() {
+        tone?.release()
+        tone = null
+        super.onDestroy()
     }
 
     private fun acquireMulticast() {
