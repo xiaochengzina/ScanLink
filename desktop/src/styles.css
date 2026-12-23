@@ -131,7 +131,20 @@ button {
 .devices li.live .pdot { background: var(--ok); }
 .devices .dev-name { font-weight: 600; }
 .devices .dev-age { margin-left: auto; color: var(--muted); font-size: 12px; }
-
+button.unpair {
+  flex: none;
+  margin-left: 8px;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--muted);
+}
+button.unpair.ask:hover { border-color: var(--bad); color: var(--bad); }
+button.unpair.yes { background: var(--bad); border-color: var(--bad); color: #fff; font-weight: 600; }
+button.unpair.no { background: #fff; }
+.devices li { flex-wrap: wrap; }
 .code {
   font: 600 22px/1.35 ui-monospace, "Cascadia Mono", Consolas, monospace;
   word-break: break-all;

@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private var torchOn = false
     private var sending = false
     private var lockedCode: String? = null
+    private var rejectedByPc = false
     private var tone: ToneGenerator? = null
 
     private val callback = object : BarcodeCallback {
@@ -196,6 +197,7 @@ class MainActivity : AppCompatActivity() {
             getColor(if (connected) R.color.ok_green else R.color.gray)
         )
         statusText.text = when {
+            rejectedByPc -> getString(R.string.status_unpaired_by_pc)
             !store.paired -> getString(R.string.status_aim_pair)
             connected -> getString(R.string.status_connected_short, store.pcName.ifEmpty { endpoint?.name ?: "" })
             else -> getString(R.string.status_disconnected)
@@ -454,7 +456,13 @@ class MainActivity : AppCompatActivity() {
         for (candidate in candidates) {
             val info = NetClient.info(candidate) ?: continue
             val key = store.deviceToken.ifEmpty { store.qrSecret }
-            val auth = NetClient.auth(candidate, key, store.deviceId, deviceName()) ?: continue
+            val auth = NetClient.auth(candidate, key, store.deviceId, deviceName())
+            if (auth == null) {
+                // Reachable but refused: the PC dropped us, so no retry will help.
+                if (store.deviceToken.isNotEmpty()) rejectedByPc = true
+                continue
+            }
+            rejectedByPc = false
             store.deviceToken = auth.token
             store.lastIp = candidate.ip
             store.lastPort = candidate.port

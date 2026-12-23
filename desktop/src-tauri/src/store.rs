@@ -34,6 +34,14 @@ fn env_first(keys: &[&str], fallback: &str) -> PathBuf {
 }
 
 pub fn config_path() -> PathBuf {
+    // Also lets a second instance keep its own pairing without touching the user's.
+    if let Ok(dir) = std::env::var("SCANLINK_CONFIG_DIR") {
+        if !dir.is_empty() {
+            let path = PathBuf::from(dir);
+            let _ = std::fs::create_dir_all(&path);
+            return path;
+        }
+    }
     let root = env_first(&["APPDATA"], &std::env::temp_dir().display().to_string());
     root.join("scanlink")
 }

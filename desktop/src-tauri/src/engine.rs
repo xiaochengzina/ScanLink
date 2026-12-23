@@ -129,17 +129,28 @@ impl Engine {
         self.sessions.lock().unwrap().remove(sid);
     }
 
-    /// Unbinding is owned by the phone: it forgets its local pairing and asks the PC
-    /// to forget it too, otherwise stale device rows pile up with no way to remove
-    /// them from the PC side.
+    /// Removes a device and everything hanging off it. Reachable both from the phone
+    /// (authenticated by its session) and from the PC UI (chosen by device id).
+    pub fn forget_device_by_id(&self, device_id: &str) -> bool {
+        let mut cfg = self.cfg.lock().unwrap();
+        let removed = cfg.devices.remove(device_id).is_some();
+        if removed {
+            store::save(&cfg);
+        }
+        drop(cfg);
+        self.sessions.lock().unwrap().retain(|_, (id, _)| id != device_id);
+        self.presence.lock().unwrap().remove(device_id);
+        removed
+    }
+
+    /// Phone-initiated unbinding: the caller proves ownership with a live session.
     pub fn forget_device(&self, sid: &str) -> Option<String> {
         let device_id = self.touch(sid)?;
-        self.sessions.lock().unwrap().retain(|_, (id, _)| *id != device_id);
-        self.presence.lock().unwrap().remove(&device_id);
-        let mut cfg = self.cfg.lock().unwrap();
-        cfg.devices.remove(&device_id);
-        store::save(&cfg);
-        Some(device_id)
+        if self.forget_device_by_id(&device_id) {
+            Some(device_id)
+        } else {
+            None
+        }
     }
 
     pub fn online(&self) -> Vec<Value> {
@@ -270,4 +281,59 @@ pub fn serve_udp(payload: Value, port: u16, stop: Arc<AtomicBool>) -> std::io::R
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Device;
+    use std::sync::OnceLock;
+
+    /// Tests must never write the operator's real pairing file. Serialised because the
+    /// redirect lives in the process environment.
+    fn test_guard() -> &'static std::sync::Mutex<()> {
+        static LOCK: OnceLock<std::sync::Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| {
+            let dir = std::env::temp_dir().join("scanlink-test-config");
+            let _ = std::fs::remove_dir_all(&dir);
+            // Safe here: runs once, before any test thread can read the path.
+            unsafe { std::env::set_var("SCANLINK_CONFIG_DIR", &dir) };
+            std::sync::Mutex::new(())
+        })
+    }
+
+    fn seeded() -> Arc<Engine> {
+        let mut cfg = store::defaults();
+        cfg.devices.insert("dev-a".into(), Device { name: "A".into(), token: "t".into() });
+        cfg.devices.insert("dev-b".into(), Device { name: "B".into(), token: "t".into() });
+        Engine::new(cfg)
+    }
+
+    #[test]
+    fn unpair_by_id_clears_row_session_and_presence() {
+        let _guard = test_guard().lock().unwrap_or_else(|e| e.into_inner());
+        let engine = seeded();
+        engine.sessions.lock().unwrap().insert("s-a".into(), ("dev-a".into(), Instant::now()));
+        engine.presence.lock().unwrap().insert("dev-a".into(), Instant::now());
+
+        assert!(engine.forget_device_by_id("dev-a"));
+
+        let cfg = engine.cfg.lock().unwrap();
+        assert!(!cfg.devices.contains_key("dev-a"), "row must be gone");
+        assert!(cfg.devices.contains_key("dev-b"), "other device must survive");
+        drop(cfg);
+        assert!(engine.sessions.lock().unwrap().values().all(|(id, _)| id != "dev-a"));
+        assert!(!engine.presence.lock().unwrap().contains_key("dev-a"));
+        assert!(!engine.forget_device_by_id("dev-a"), "second removal reports false");
+    }
+
+    #[test]
+    fn phone_unpair_requires_a_live_session() {
+        let _guard = test_guard().lock().unwrap_or_else(|e| e.into_inner());
+        let engine = seeded();
+        assert_eq!(engine.forget_device("bogus-sid"), None);
+        engine.sessions.lock().unwrap().insert("s-b".into(), ("dev-b".into(), Instant::now()));
+        assert_eq!(engine.forget_device("s-b").as_deref(), Some("dev-b"));
+        assert!(!engine.cfg.lock().unwrap().devices.contains_key("dev-b"));
+    }
 }

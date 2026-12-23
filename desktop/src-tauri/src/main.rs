@@ -297,6 +297,14 @@ fn set_autostart(app: AppHandle, state: State<'_, Arc<Runtime>>, enabled: bool) 
     json!({"ok": result.is_ok(), "autostart": app.autolaunch().is_enabled().unwrap_or(false)})
 }
 
+/// Unbinding from the PC side. The phone keeps its own token, so after this it can no
+/// longer authenticate and is told to pair again (see MainActivity.rejectedByPc).
+#[tauri::command]
+fn unpair(state: State<'_, Arc<Runtime>>, device_id: String) -> Value {
+    let removed = state.cfg.forget_device_by_id(&device_id);
+    json!({"ok": removed, "device_id": device_id})
+}
+
 #[tauri::command]
 fn hide_to_tray(app: AppHandle) -> Value {
     if let Some(window) = app.get_webview_window(WINDOW) {
@@ -384,7 +392,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            pair_payload, status, set_flags, set_whitelist, set_autostart, hide_to_tray
+            pair_payload, status, set_flags, set_whitelist, set_autostart, unpair, hide_to_tray
         ])
         .build(tauri::generate_context!())
         .expect("error while building scanlink")

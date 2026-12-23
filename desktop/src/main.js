@@ -12,22 +12,40 @@ function setConn(online, text) {
   $("conn-text").textContent = text;
 }
 
+let pendingUnpair = null;
+
 function renderDevices(devices, online) {
   const list = $("devices");
   const live = new Set((online || []).map((d) => d.device_id));
   if (!devices.length) {
-    list.innerHTML = '<li class="empty">还没有设备</li>';
+    pendingUnpair = null;
+    list.innerHTML = '<li class="empty">还没有配对设备</li>';
     return;
   }
   list.innerHTML = devices
     .map((d) => {
       const on = live.has(d.device_id);
-      const who = on ? (live.size ? "刚刚活跃" : "") : "";
-      return `<li class="${on ? "live" : ""}"><span class="pdot"></span>` +
+      const id = escapeHtml(d.device_id);
+      const action = pendingUnpair === d.device_id
+        ? `<button class="unpair yes" data-id="${id}">确认解绑</button>` +
+          `<button class="unpair no" data-id="${id}">取消</button>`
+        : `<button class="unpair ask" data-id="${id}">解绑</button>`;
+      return `<li class="${on ? "live" : ""}" data-row="${id}">` +
+        `<span class="pdot"></span>` +
         `<span class="dev-name">${escapeHtml(d.name || d.device_id)}</span>` +
-        `<span class="dev-age">${who}</span></li>`;
+        `<span class="dev-age">${on ? "刚刚活跃" : ""}</span>${action}</li>`;
     })
     .join("");
+}
+
+async function unpairDevice(deviceId) {
+  if (!invoke) return;
+  await invoke("unpair", { deviceId });
+  pendingUnpair = null;
+  const note = $("notice");
+  note.classList.add("ok");
+  note.textContent = "已解绑该设备，它需要重新扫描配对码才能连接。";
+  refresh();
 }
 
 function escapeHtml(value) {
@@ -148,6 +166,20 @@ function bind() {
   $("f-typing").addEventListener("change", pushFlags);
   $("f-autostart").addEventListener("change", toggleAutostart);
   $("to-tray").addEventListener("click", () => invoke && invoke("hide_to_tray"));
+  $("devices").addEventListener("click", (event) => {
+    const button = event.target.closest("button.unpair");
+    if (!button) return;
+    const id = button.dataset.id;
+    if (button.classList.contains("ask")) {
+      pendingUnpair = id;
+      refresh();
+    } else if (button.classList.contains("yes")) {
+      unpairDevice(id);
+    } else {
+      pendingUnpair = null;
+      refresh();
+    }
+  });
   $("f-enter").addEventListener("change", pushFlags);
   $("save-wl").addEventListener("click", saveWhitelist);
   $("copy-payload").addEventListener("click", async () => {
