@@ -8,7 +8,7 @@
     <string name="status_connected_short">已连接 %1$s</string>
     <string name="status_aim_pair">请扫描电脑上的配对码</string>
     <string name="status_connecting">正在连接…</string>
-    <string name="status_unpaired_by_pc">电脑端已解绑本机 · 点此重新配对</string>
+    <string name="status_unpaired_by_pc">此电脑未绑定本机 · 点此扫描配对码</string>
     <string name="status_connected">已连接 %1$s · %2$s</string>
     <string name="manual_ip">手动填 IP</string>
     <string name="repair">重新配对</string>
