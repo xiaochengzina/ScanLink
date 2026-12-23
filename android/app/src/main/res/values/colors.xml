@@ -17,6 +17,12 @@
     <color name="ghost_bg">#F7F7F7</color>
     <color name="line">#ECECEC</color>
 
+    <!-- mode chip sits on the camera preview, which can be either near-black or a
+         white label, so the fill is dark and the text light in both cases -->
+    <color name="chip_fill">#66000000</color>
+    <color name="chip_line">#26FFFFFF</color>
+    <color name="chip_text">#F2FFFFFF</color>
+
     <color name="zxing_viewfinder_mask">#00000000</color>
     <color name="zxing_viewfinder_laser">#00000000</color>
     <color name="zxing_possible_result_points">#E96235</color>

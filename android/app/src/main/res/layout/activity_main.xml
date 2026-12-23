@@ -115,6 +115,19 @@
                 android:layout_height="match_parent"
                 android:layout_margin="12dp" />
 
+            <TextView
+                android:id="@+id/tv_mode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|center_horizontal"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_mode_chip"
+                android:paddingHorizontal="9dp"
+                android:paddingVertical="3dp"
+                android:text="@string/mode_auto"
+                android:textColor="@color/chip_text"
+                android:textSize="11sp" />
+
             <FrameLayout
                 android:id="@+id/bracket_box"
                 android:layout_width="250dp"
@@ -200,15 +213,15 @@
             android:paddingHorizontal="18dp">
 
             <ImageView
-                android:id="@+id/btn_keyboard"
+                android:id="@+id/btn_settings"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:background="@drawable/bg_ghost_round"
                 android:clickable="true"
-                android:contentDescription="@string/manual_entry"
+                android:contentDescription="@string/settings"
                 android:focusable="true"
                 android:padding="11dp"
-                android:src="@drawable/ic_keyboard"
+                android:src="@drawable/ic_settings"
                 android:tint="@color/ink" />
 
             <Space

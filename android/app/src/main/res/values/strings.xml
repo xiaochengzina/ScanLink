@@ -34,4 +34,9 @@
     <string name="manual_entry">手动输入</string>
     <string name="manual_code_hint">直接输入条码内容</string>
     <string name="need_camera">需要相机权限才能扫码</string>
+    <string name="settings">设置</string>
+    <string name="scan_mode">扫码模式</string>
+    <string name="mode_auto">自动</string>
+    <string name="mode_barcode">条形码</string>
+    <string name="mode_qrcode">二维码</string>
 </resources>

@@ -39,17 +39,25 @@ class PairStore(context: Context) {
         get() = prefs.getString("device_name", "") ?: ""
         set(value) = prefs.edit().putString("device_name", value).apply()
 
+    /** "auto", "barcode" or "qrcode"; the view is restricted to matching code types. */
+    var scanMode: String
+        get() = prefs.getString("scan_mode", ScanMode.AUTO.key()) ?: ScanMode.AUTO.key()
+        set(value) = prefs.edit().putString("scan_mode", value).apply()
+
     val paired: Boolean
         get() = qrSecret.isNotEmpty()
 
     /**
      * Keeps the device id so that re-pairing after an unbind that happened while the PC
-     * was offline replaces its row instead of adding a second one.
+     * was offline replaces its row instead of adding a second one. The scan mode is a
+     * property of this phone, not of the pairing, so it survives too.
      */
     fun clear() {
         val keep = prefs.getString("device_id", null)
+        val mode = prefs.getString("scan_mode", null)
         val edit = prefs.edit().clear()
         if (!keep.isNullOrEmpty()) edit.putString("device_id", keep)
+        if (!mode.isNullOrEmpty()) edit.putString("scan_mode", mode)
         edit.apply()
     }
 }

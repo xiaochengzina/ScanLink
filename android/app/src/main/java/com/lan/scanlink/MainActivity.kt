@@ -24,6 +24,8 @@ import android.view.ViewOutlineProvider
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.ImageView
 import android.widget.TextView
@@ -37,6 +39,7 @@ import com.google.zxing.ResultPoint
 import com.journeyapps.barcodescanner.BarcodeCallback
 import com.journeyapps.barcodescanner.BarcodeResult
 import com.journeyapps.barcodescanner.DecoratedBarcodeView
+import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import org.json.JSONObject
 import java.net.URLDecoder
 import java.util.concurrent.Executors
@@ -48,6 +51,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var clearBtn: TextView
     private lateinit var brackets: FrameLayout
+    private lateinit var modeChip: TextView
     private lateinit var fieldsScroll: ScrollView
     private lateinit var fieldsList: LinearLayout
     private val executor = Executors.newSingleThreadExecutor()
@@ -115,6 +119,7 @@ class MainActivity : AppCompatActivity() {
         statusText = findViewById(R.id.tv_status)
         clearBtn = findViewById(R.id.btn_clear)
         brackets = findViewById(R.id.bracket_box)
+        modeChip = findViewById(R.id.tv_mode)
         fieldsScroll = findViewById(R.id.fields_scroll)
         fieldsList = findViewById(R.id.fields_list)
         for (name in arrayOf("zxing_viewfinder_view", "zxing_status_view")) {
@@ -132,11 +137,12 @@ class MainActivity : AppCompatActivity() {
         }
         scanner.clipToOutline = true
         scanner.decodeContinuous(callback)
+        applyScanMode()
         findViewById<View>(R.id.btn_start).setOnClickListener { pairingMode = true; render() }
         findViewById<View>(R.id.btn_gallery).setOnClickListener {
             pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
-        findViewById<View>(R.id.btn_keyboard).setOnClickListener { askManual() }
+        findViewById<View>(R.id.btn_settings).setOnClickListener { openSettings() }
         findViewById<View>(R.id.btn_clear).setOnClickListener { clearResult() }
         findViewById<View>(R.id.btn_torch).setOnClickListener {
             torchOn = !torchOn
@@ -248,7 +254,96 @@ class MainActivity : AppCompatActivity() {
         lp.leftMargin = inset + rect.left
         lp.topMargin = inset + rect.top
         brackets.layoutParams = lp
+        brackets.post { placeModeChip() }
         Log.i("ScanLink", "framing rect ${rect.width()}x${rect.height()} at ${rect.left},${rect.top}")
+    }
+
+    /** The chip rides just above the brackets, so it has to follow every refit. */
+    private fun placeModeChip() {
+        val density = resources.displayMetrics.density
+        val gap = (10 * density).toInt()
+        modeChip.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val lp = modeChip.layoutParams as FrameLayout.LayoutParams
+        val above = brackets.top - gap - modeChip.measuredHeight
+        val top = if (above < gap) gap else above
+        if (lp.topMargin != top) {
+            lp.topMargin = top
+            modeChip.layoutParams = lp
+        }
+    }
+
+    private fun applyScanMode() {
+        val mode = effectiveMode()
+        val formats = mode.formats()
+        // Null means "no hint", which is what the reader did before this option existed.
+        scanner.setDecoderFactory(if (formats == null) DefaultDecoderFactory() else DefaultDecoderFactory(formats))
+        // An unbound phone can only pair by scanning the PC's QR code, so 条形码 must not
+        // lock the user out of the very code they need. Rather than show a mode that is not
+        // the one they picked, the chip waits until there is a pairing to speak of.
+        modeChip.visibility = if (store.paired) View.VISIBLE else View.GONE
+        modeChip.text = getString(
+            when (mode) {
+                ScanMode.AUTO -> R.string.mode_auto
+                ScanMode.BARCODE -> R.string.mode_barcode
+                ScanMode.QRCODE -> R.string.mode_qrcode
+            }
+        )
+        brackets.post { placeModeChip() }
+    }
+
+    private fun effectiveMode(): ScanMode = if (store.paired) ScanMode.of(store.scanMode) else ScanMode.AUTO
+
+    private fun openSettings() {
+        val density = resources.displayMetrics.density
+        val choices = listOf(
+            ScanMode.AUTO to R.string.mode_auto,
+            ScanMode.BARCODE to R.string.mode_barcode,
+            ScanMode.QRCODE to R.string.mode_qrcode,
+        )
+        val current = ScanMode.of(store.scanMode)
+        val group = RadioGroup(this)
+        val owner = HashMap<Int, ScanMode>()
+        for ((mode, label) in choices) {
+            val radio = RadioButton(this).apply {
+                id = View.generateViewId()
+                text = getString(label)
+                setTextColor(getColor(R.color.ink))
+                textSize = 16f
+                // Material3 keeps its own purple here instead of following colorPrimary.
+                buttonTintList = ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(getColor(R.color.brand), getColor(R.color.gray)),
+                )
+                setPadding(0, (9 * density).toInt(), 0, (9 * density).toInt())
+            }
+            owner[radio.id] = mode
+            group.addView(radio)
+            // Checked before the listener exists, otherwise building the dialog applies it.
+            if (mode == current) group.check(radio.id)
+        }
+        group.setOnCheckedChangeListener { _, checked -> owner[checked]?.let { setScanMode(it) } }
+        val label = TextView(this).apply {
+            text = getString(R.string.scan_mode)
+            setTextColor(getColor(R.color.muted))
+            textSize = 13f
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * density).toInt(), (8 * density).toInt(), (20 * density).toInt(), 0)
+            addView(label)
+            addView(group)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings)
+            .setView(body)
+            .setNeutralButton(R.string.manual_entry) { _, _ -> askManual() }
+            .setNegativeButton(R.string.close, null)
+            .show()
+    }
+
+    private fun setScanMode(mode: ScanMode) {
+        store.scanMode = mode.key()
+        applyScanMode()
     }
 
     override fun onResume() {
@@ -276,6 +371,7 @@ class MainActivity : AppCompatActivity() {
                 pairingMode = false
                 toast(getString(R.string.paired_ok))
                 notify(code, "ok")
+                applyScanMode()
                 render()
                 connectAsync()
             } else {
@@ -593,6 +689,7 @@ class MainActivity : AppCompatActivity() {
                 pairingMode = false
                 lockedCode = null
                 pill.visibility = View.GONE
+                applyScanMode()
                 render()
                 if (ep != null && current != null) {
                     executor.execute { NetClient.unpair(ep, current) }
