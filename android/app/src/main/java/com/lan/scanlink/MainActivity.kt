@@ -327,8 +327,41 @@ class MainActivity : AppCompatActivity() {
             val areas = listOf(android.hardware.Camera.Area(area, 1000))
             parameters.focusAreas = areas
             if (parameters.maxNumMeteringAreas > 0) parameters.meteringAreas = areas
+            focusNow()
             Log.i("ScanLink", "tap focus $area buffer=${width}x$height rot=$rotation")
             parameters
+        }
+    }
+
+    /**
+     * The library hands over Parameters but never the Camera, so a focus run otherwise waits
+     * for its AutoFocusManager, which only re-runs every two seconds. These two private hops
+     * reach the handle the driver already holds. The library version is pinned in
+     * build.gradle.kts; if the shape ever changes this returns quietly and the tap still
+     * works, just on the slow path.
+     *
+     * Called from inside changeCameraParameters, i.e. on the library's camera thread, which is
+     * where Camera1 calls belong and what guarantees the areas are already applied.
+     */
+    private fun focusNow() {
+        try {
+            val instance = Class.forName("com.journeyapps.barcodescanner.CameraPreview")
+                .getDeclaredField("cameraInstance")
+                .also { it.isAccessible = true }
+                .get(scanner.barcodeView) ?: return
+            val manager = instance.javaClass.getDeclaredMethod("getCameraManager")
+                .also { it.isAccessible = true }
+                .invoke(instance) ?: return
+            val camera = manager.javaClass.getMethod("getCamera").invoke(manager)
+                as? android.hardware.Camera ?: return
+            // Throws on some drivers when nothing is focusing; the run below is what matters.
+            try {
+                camera.cancelAutoFocus()
+            } catch (ignored: Exception) {
+            }
+            camera.autoFocus { _, _ -> }
+        } catch (error: Exception) {
+            Log.i("ScanLink", "immediate focus unavailable: ${error.javaClass.simpleName}")
         }
     }
 
