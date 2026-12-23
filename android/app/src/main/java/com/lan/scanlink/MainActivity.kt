@@ -26,6 +26,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.updatePadding
 import com.google.zxing.ResultPoint
 import com.journeyapps.barcodescanner.BarcodeCallback
 import com.journeyapps.barcodescanner.BarcodeResult
@@ -77,9 +78,10 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.statusBarColor = getColor(R.color.white)
-        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-            .isAppearanceLightStatusBars = true
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        // Android 15 ignores these; setting them transparent keeps API 26-34 looking the same.
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
         setContentView(R.layout.activity_main)
         store = PairStore(this)
         scanner = findViewById(R.id.barcode_view)
@@ -103,6 +105,8 @@ class MainActivity : AppCompatActivity() {
         }
         statusText.setOnClickListener { openStatusMenu() }
         renderClearButton()
+        applyInsets(findViewById(R.id.screen_scan))
+        applyInsets(findViewById(R.id.screen_welcome))
         handleCommandIntent(intent)
     }
 
@@ -144,6 +148,21 @@ class MainActivity : AppCompatActivity() {
         cmd?.removeExtra("action")
     }
 
+    // targetSdk 35 is edge-to-edge on Android 15+, so insets must be consumed by us.
+    // Opting in explicitly keeps the emulator (API 34) laid out the same way.
+    private fun applyInsets(view: View) {
+        val baseTop = view.paddingTop
+        val baseBottom = view.paddingBottom
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { target, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+            )
+            target.updatePadding(top = baseTop + bars.top, bottom = baseBottom + bars.bottom)
+            insets
+        }
+    }
+
     private fun scannerShown(): Boolean = store.paired || pairingMode
 
     private fun render() {
@@ -159,6 +178,8 @@ class MainActivity : AppCompatActivity() {
             connected -> getString(R.string.status_connected_short, store.pcName.ifEmpty { endpoint?.name ?: "" })
             else -> getString(R.string.status_disconnected)
         }
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+            .isAppearanceLightStatusBars = showScan
         if (showScan) maybeResumeScanner() else scanner.pause()
     }
 
