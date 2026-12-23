@@ -27,8 +27,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 58px;
-  padding: 0 24px;
+  height: clamp(52px, 7vh, 72px);
+  padding: 0 clamp(14px, 2.4vw, 32px);
 }
 .brand { display: flex; align-items: center; gap: 10px; }
 .mark { width: 24px; height: 20px; fill: none; stroke: var(--brand); stroke-width: 2.2; stroke-linecap: round; }
@@ -55,16 +55,14 @@ body {
 main {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  grid-template-columns: minmax(240px, 32%) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto;
   grid-template-areas:
     "pair devices"
     "pair last"
     "settings settings";
-  gap: 16px;
-  padding: 0 24px 16px;
-  max-width: 1120px;
-  margin: 0 auto;
+  gap: clamp(10px, 1.6vw, 20px);
+  padding: 0 clamp(14px, 2.4vw, 32px) clamp(14px, 2.4vw, 32px);
   width: 100%;
 }
 .pair { grid-area: pair; }
@@ -83,12 +81,10 @@ h2 { margin: 0 0 12px; font-size: 13px; font-weight: 700; color: var(--muted); l
 
 .pair { text-align: center; display: flex; flex-direction: column; justify-content: center; }
 .qr {
-  width: min(100%, 232px);
-  aspect-ratio: 1;
-  height: auto;
-  margin: 4px auto 14px;
-  border-radius: 14px;
-  padding: 10px;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin: 2px 0 14px;
   display: grid;
   place-items: center;
 }
@@ -145,7 +141,7 @@ button.unpair.ask:hover { border-color: var(--bad); color: var(--bad); }
 button.unpair.yes { background: var(--bad); border-color: var(--bad); color: #fff; font-weight: 600; }
 
 .code {
-  font: 600 20px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font: 600 clamp(18px, 2.1vw, 30px)/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace;
   word-break: break-all;
   min-height: 28px;
 }
@@ -175,12 +171,13 @@ button.unpair.yes { background: var(--bad); border-color: var(--bad); color: #ff
 .fields .fallback td { color: var(--muted); font-weight: 400; }
 
 /* bottom full-width settings: options flow on one line */
-.opts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; }
+.opts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px clamp(16px, 3vw, 44px); }
+.opts:has(.opt.wide) { justify-content: space-between; }
 .opt { display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .opt.wide { flex: 1 1 260px; justify-content: space-between; gap: 14px; }
 .opt input[type="text"] {
-  flex: 1;
-  max-width: 260px;
+  flex: 1 1 140px;
+  min-width: 120px;
   padding: 8px 14px;
   border: 1px solid var(--line);
   border-radius: 999px;
