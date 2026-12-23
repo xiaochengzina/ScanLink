@@ -17,7 +17,7 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.Gravity
-import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -47,7 +47,8 @@ import java.net.URLDecoder
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
-private const val DOUBLE_TAP_MS = 300L
+private const val HOLD_MS = 1000L
+private const val CONFIRM_WINDOW_MS = 700L
 
 class MainActivity : AppCompatActivity() {
     private lateinit var store: PairStore
@@ -73,7 +74,11 @@ class MainActivity : AppCompatActivity() {
     private var sending = false
     private var generation = 0
     private var lockedCode: String? = null
-    private var chipTapAt = 0L
+    private var chipHeld = false
+    private var downX = 0f
+    private var downY = 0f
+    private var pendingCode: String? = null
+    private var pendingAt = 0L
     private var rejectedByPc = false
     private var resumed = false
     private var tone: ToneGenerator? = null
@@ -148,16 +153,31 @@ class MainActivity : AppCompatActivity() {
         scanner.clipToOutline = true
         scanner.decodeContinuous(callback)
         applyScanMode()
-        val tap = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onSingleTapUp(event: MotionEvent): Boolean { focusAt(event.x, event.y); return true }
-        })
-        tapArea.setOnTouchListener { _, event -> tap.onTouchEvent(event); true }
+        tapArea.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    chipHeld = false
+                    downX = event.x
+                    downY = event.y
+                    if (overChip(event.x, event.y)) ui.postDelayed(chipHold, HOLD_MS)
+                }
+                MotionEvent.ACTION_UP -> {
+                    ui.removeCallbacks(chipHold)
+                    if (!chipHeld) focusAt(downX, downY)
+                    chipHeld = false
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    ui.removeCallbacks(chipHold)
+                    chipHeld = false
+                }
+            }
+            true
+        }
         findViewById<View>(R.id.btn_start).setOnClickListener { pairingMode = true; render() }
         findViewById<View>(R.id.btn_gallery).setOnClickListener {
             pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
         findViewById<View>(R.id.btn_settings).setOnClickListener { openSettings() }
-        modeChip.setOnClickListener { onChipTap() }
         findViewById<View>(R.id.btn_clear).setOnClickListener { clearResult() }
         findViewById<View>(R.id.btn_torch).setOnClickListener {
             torchOn = !torchOn
@@ -483,18 +503,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Two taps, not one. The chip sits inside the aiming area, so a single stray brush
-     * while the phone is being lined up on a label must not change what gets decoded.
-     * 300 ms is the platform's own double-tap window; ViewConfiguration's getter is newer
-     * than minSdk 26, so the number is spelled out.
+     * A deliberate hold switches the mode; a tap never does. The chip sits inside the aiming
+     * and tap-to-focus area, so any tap-based gesture would fire while the operator is lining
+     * up a label - and it did, which is how "the mode changed on its own" happened.
      */
-    private fun onChipTap() {
-        val now = android.os.SystemClock.uptimeMillis()
-        if (now - chipTapAt > DOUBLE_TAP_MS) {
-            chipTapAt = now
-            return
-        }
-        chipTapAt = 0L
+    private val chipHold = Runnable {
+        chipHeld = true
+        modeChip.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         setScanMode(
             when (ScanMode.of(store.scanMode)) {
                 ScanMode.AUTO -> ScanMode.BARCODE
@@ -502,6 +517,14 @@ class MainActivity : AppCompatActivity() {
                 ScanMode.QRCODE -> ScanMode.AUTO
             }
         )
+    }
+
+    /** The chip is not clickable, so taps fall through to the focus area; only its bounds are
+     *  watched here, to decide whether this gesture should start the hold timer. */
+    private fun overChip(x: Float, y: Float): Boolean {
+        val left = modeChip.left - tapArea.left
+        val top = modeChip.top - tapArea.top
+        return x >= left && x <= left + modeChip.width && y >= top && y <= top + modeChip.height
     }
 
     override fun onResume() {
@@ -542,6 +565,19 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (sending) return
+        // Same "redundant read" a real scanner gun applies: a camera frame can hallucinate a
+        // code out of texture or motion blur, but it almost never hallucinates the identical
+        // string on two consecutive frames. Typed and picked codes are deliberate, so they
+        // skip the confirmation.
+        if (src == "camera") {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (pendingCode != code || now - pendingAt > CONFIRM_WINDOW_MS) {
+                pendingCode = code
+                pendingAt = now
+                return
+            }
+            pendingCode = null
+        }
         sendCode(code, src)
     }
 
@@ -607,6 +643,7 @@ class MainActivity : AppCompatActivity() {
     private fun clearResult() {
         generation++
         lockedCode = null
+        pendingCode = null
         pill.visibility = View.GONE
         fieldsScroll.visibility = View.GONE
         fieldsList.removeAllViews()
@@ -702,6 +739,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         tone?.release()
         tone = null
+        ui.removeCallbacks(chipHold)
         stopHeartbeat()
         releaseMulticast()
         super.onDestroy()
@@ -846,6 +884,7 @@ class MainActivity : AppCompatActivity() {
                 sid = null
                 pairingMode = false
                 lockedCode = null
+                pendingCode = null
                 pill.visibility = View.GONE
                 applyScanMode()
                 render()
