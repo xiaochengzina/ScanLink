@@ -16,11 +16,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.ViewOutlineProvider
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
@@ -43,6 +45,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pill: TextView
     private lateinit var statusText: TextView
     private lateinit var clearBtn: TextView
+    private lateinit var brackets: FrameLayout
     private val executor = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
     private var endpoint: Endpoint? = null
@@ -90,6 +93,7 @@ class MainActivity : AppCompatActivity() {
         pill = findViewById(R.id.tv_result)
         statusText = findViewById(R.id.tv_status)
         clearBtn = findViewById(R.id.btn_clear)
+        brackets = findViewById(R.id.bracket_box)
         for (name in arrayOf("zxing_viewfinder_view", "zxing_status_view")) {
             val id = resources.getIdentifier(name, "id", packageName)
             if (id != 0) findViewById<View?>(id)?.visibility = View.GONE
@@ -200,7 +204,38 @@ class MainActivity : AppCompatActivity() {
 
     private fun maybeResumeScanner() {
         if (!scannerShown()) return
-        if (hasCamera()) scanner.resume() else requestCamera.launch(Manifest.permission.CAMERA)
+        if (hasCamera()) {
+            scanner.resume()
+            scheduleBracketFit()
+        } else {
+            requestCamera.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    // The brackets must track the decoder's own framing rect, not a hardcoded box,
+    // otherwise the guide lies about where a code actually registers.
+    private fun scheduleBracketFit() {
+        for (delay in longArrayOf(0L, 300L, 900L, 1800L)) {
+            ui.postDelayed({ fitBrackets() }, delay)
+        }
+    }
+
+    private fun fitBrackets() {
+        val rect = try {
+            scanner.barcodeView.framingRect
+        } catch (error: Exception) {
+            null
+        } ?: return
+        if (rect.width() <= 0 || rect.height() <= 0) return
+        val inset = (12 * resources.displayMetrics.density).toInt()
+        val lp = brackets.layoutParams as FrameLayout.LayoutParams
+        lp.gravity = Gravity.TOP or Gravity.START
+        lp.width = rect.width()
+        lp.height = rect.height()
+        lp.leftMargin = inset + rect.left
+        lp.topMargin = inset + rect.top
+        brackets.layoutParams = lp
+        Log.i("ScanLink", "framing rect ${rect.width()}x${rect.height()} at ${rect.left},${rect.top}")
     }
 
     override fun onResume() {

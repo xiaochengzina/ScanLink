@@ -115,12 +115,43 @@
                 android:layout_height="match_parent"
                 android:layout_margin="12dp" />
 
-            <ImageView
+            <FrameLayout
+                android:id="@+id/bracket_box"
                 android:layout_width="250dp"
                 android:layout_height="190dp"
-                android:layout_gravity="center"
-                android:contentDescription="@string/scan_now"
-                android:src="@drawable/viewfinder_corners" />
+                android:layout_gravity="center">
+
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_gravity="top|start"
+                    android:contentDescription="@string/scan_now"
+                    android:src="@drawable/viewfinder_corner" />
+
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_gravity="top|end"
+                    android:contentDescription="@string/scan_now"
+                    android:rotation="90"
+                    android:src="@drawable/viewfinder_corner" />
+
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_gravity="bottom|end"
+                    android:contentDescription="@string/scan_now"
+                    android:rotation="180"
+                    android:src="@drawable/viewfinder_corner" />
+
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_gravity="bottom|start"
+                    android:contentDescription="@string/scan_now"
+                    android:rotation="270"
+                    android:src="@drawable/viewfinder_corner" />
+            </FrameLayout>
 
             <TextView
                 android:id="@+id/tv_result"
