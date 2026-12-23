@@ -19,6 +19,8 @@ const MAX_CODE: usize = 4096;
 pub const MAX_BODY: u64 = 65_536;
 
 type Callback = dyn Fn(&str, &str, &str) + Send + Sync;
+// Arc, not Box: the callback is cloned out and invoked after releasing the lock,
+// so a callback that touches the engine again cannot deadlock on its own slot.
 
 #[derive(Clone)]
 pub struct Last {
@@ -35,7 +37,7 @@ pub struct Engine {
     pub last: Mutex<Option<Last>>,
     pub delivery: Mutex<Option<Value>>,
     pub scans: AtomicUsize,
-    pub on_scan: Mutex<Option<Box<Callback>>>,
+    pub on_scan: Mutex<Option<Arc<Callback>>>,
 }
 
 impl Engine {
@@ -50,6 +52,17 @@ impl Engine {
             scans: AtomicUsize::new(0),
             on_scan: Mutex::new(None),
         })
+    }
+
+    /// Runs the scan callback, then returns the delivery summary it recorded. The
+    /// callback must not be invoked while holding its own lock and must not be nested
+    /// with the route_scan locks it takes.
+    fn on_scan_summary(&self, code: &str, src: &str, device_id: &str) -> Value {
+        let callback = self.on_scan.lock().unwrap().clone();
+        if let Some(cb) = callback {
+            cb(code, src, device_id);
+        }
+        self.delivery.lock().unwrap().clone().unwrap_or(Value::Null)
     }
 
     fn prune(&self, now: Instant) {
@@ -90,6 +103,7 @@ impl Engine {
             return None;
         }
         let mut cfg = self.cfg.lock().unwrap();
+        let mut pending_save: Option<Config> = None;
         let known = cfg.devices.get(device_id).cloned();
         let key = match (&known, fresh) {
             (Some(device), false) => unb64(&device.token),
@@ -106,11 +120,15 @@ impl Engine {
                     device_id.to_string(),
                     Device { name: name.to_string(), token: issued.clone() },
                 );
-                store::save(&cfg);
+                pending_save = Some(cfg.clone());
                 (issued, true)
             }
         };
         drop(cfg);
+        // A stalled disk must not freeze the UI thread, which also takes this lock.
+        if let Some(snapshot) = pending_save {
+            store::save(&snapshot);
+        }
         let sid = token(16);
         self.sessions.lock().unwrap().insert(sid.clone(), (device_id.to_string(), now));
         self.presence.lock().unwrap().insert(device_id.to_string(), now);
@@ -134,11 +152,12 @@ impl Engine {
             src: src.to_string(),
             device: device_id.clone(),
         });
-        let callback = self.on_scan.lock().unwrap();
-        if let Some(cb) = callback.as_ref() {
-            cb(code, src, &device_id);
+        let summary = self.on_scan_summary(code, src, &device_id);
+        let mut out = json!({"ok": true, "n": n});
+        if let Some(route) = summary.get("route").cloned() {
+            out["route"] = route;
         }
-        Some(json!({"ok": true, "n": n}))
+        Some(out)
     }
 
     pub fn drop_session(&self, sid: &str) {
@@ -148,15 +167,19 @@ impl Engine {
     /// Removes a device and everything hanging off it. Reachable both from the phone
     /// (authenticated by its session) and from the PC UI (chosen by device id).
     pub fn forget_device_by_id(&self, device_id: &str) -> bool {
-        let mut cfg = self.cfg.lock().unwrap();
-        let removed = cfg.devices.remove(device_id).is_some();
-        if removed {
-            store::save(&cfg);
-        }
-        drop(cfg);
+        let snapshot = {
+            let mut cfg = self.cfg.lock().unwrap();
+            if cfg.devices.remove(device_id).is_some() {
+                Some(cfg.clone())
+            } else {
+                None
+            }
+        };
+        let Some(snapshot) = snapshot else { return false };
+        store::save(&snapshot);
         self.sessions.lock().unwrap().retain(|_, (id, _)| id != device_id);
         self.presence.lock().unwrap().remove(device_id);
-        removed
+        true
     }
 
     /// Phone-initiated unbinding: the caller proves ownership with a live session.

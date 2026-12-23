@@ -111,6 +111,11 @@ object NetClient {
         return AuthResult(sid, if (issued.isEmpty()) keyB64 else issued, result.optBoolean("paired"))
     }
 
+    /** Non-null route only when the PC accepted the code; "blocked" means the focused
+     * window refused the keystrokes (usually an elevated target). */
+    fun scanRoute(ep: Endpoint, sid: String, code: String, src: String): String? =
+        scan(ep, sid, code, src)?.optString("route", "")?.ifEmpty { null }
+
     fun scan(ep: Endpoint, sid: String, code: String, src: String): JSONObject? {
         val body = JSONObject().put("code", code).put("src", src).toString()
         return http(ep, "POST", "/scan", body, sid, 1200)

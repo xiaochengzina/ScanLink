@@ -309,17 +309,21 @@ class MainActivity : AppCompatActivity() {
             var sent = false
             val ep = endpoint
             val current = sid
+            var route = ""
             if (ep != null && current != null) {
-                sent = NetClient.scan(ep, current, payload, src) != null
+                route = NetClient.scanRoute(ep, current, payload, src) ?: ""
+                sent = route.isNotEmpty()
             }
             if (!sent) {
                 val retry = ladder()
                 if (retry != null) {
                     endpoint = retry.first
                     sid = retry.second
-                    sent = NetClient.scan(retry.first, retry.second, payload, src) != null
+                    route = NetClient.scanRoute(retry.first, retry.second, payload, src) ?: ""
+                    sent = route.isNotEmpty()
                 }
             }
+            val blocked = route == "blocked"
             ui.post {
                 sending = false
                 // The operator may have hit 清除 while this was in flight; re-latching
@@ -328,7 +332,12 @@ class MainActivity : AppCompatActivity() {
                     render()
                     return@post
                 }
-                if (sent) {
+                if (blocked) {
+                    // The PC has the code but could not type it; saying "已送达" here
+                    // would be the exact lie this whole gate exists to prevent.
+                    showPill(getString(R.string.send_blocked), ok = false)
+                    notify(payload, "fail")
+                } else if (sent) {
                     lockedCode = code
                     notify(payload, "ok")
                 } else {

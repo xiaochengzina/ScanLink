@@ -1,5 +1,8 @@
 /// Injects text into the currently focused window as Unicode keystrokes.
-pub fn type_text(text: &str, enter: bool) -> usize {
+/// Returns (units injected, units attempted). SendInput yields 0 when the target
+/// window runs elevated (UIPI blocks the injection), which must not be reported
+/// to the operator as a successful keystroke.
+pub fn type_text(text: &str, enter: bool) -> (usize, usize) {
     #[cfg(windows)]
     {
         use std::mem::size_of;
@@ -42,15 +45,16 @@ pub fn type_text(text: &str, enter: bool) -> usize {
             inputs.push(vk(KEYBD_EVENT_FLAGS(0)));
             inputs.push(vk(KEYEVENTF_KEYUP));
         }
+        let attempted = text.encode_utf16().count() + usize::from(enter);
         if inputs.is_empty() {
-            return 0;
+            return (0, 0);
         }
         let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
-        (sent as usize) / 2
+        ((sent as usize) / 2, attempted)
     }
     #[cfg(not(windows))]
     {
         let _ = (text, enter);
-        0
+        (0, 0)
     }
 }

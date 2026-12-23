@@ -16,6 +16,7 @@
     <string name="sent">已送达 %1$s</string>
     <string name="send_failed">未送达 %1$s</string>
     <string name="send_failed_short">电脑端没在接收</string>
+    <string name="send_blocked">窗口拒绝接收（是否以管理员运行？）</string>
     <string name="paired_ok">配对成功</string>
     <string name="bad_pair_code">这不是本机的配对码</string>
     <string name="no_code_in_image">这张图里没识别到条码</string>

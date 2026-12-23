@@ -116,14 +116,24 @@ fn route_scan(engine: &Arc<engine::Engine>, code: &str, src: &str, device: &str)
     let routed = match (typing, gate::allowed(&whitelist, &focused)) {
         (false, _) => "disabled",
         (true, true) => {
-            units = keytype::type_text(&text, enter);
-            "typed"
+            let (injected, attempted) = keytype::type_text(&text, enter);
+            units = injected;
+            if injected == 0 && attempted > 0 {
+                // Nothing landed: the focused window is probably elevated. Do not claim
+                // success; keep the code out of the clipboard too so it is not lost.
+                "blocked"
+            } else {
+                "typed"
+            }
         }
         (true, false) => {
             copied = gate::copy_to_clipboard(&text);
             "clipboard"
         }
     };
+    if routed == "blocked" {
+        copied = gate::copy_to_clipboard(&text);
+    }
     let rows: Vec<Value> = fields
         .as_ref()
         .map(|rows| {
@@ -134,6 +144,7 @@ fn route_scan(engine: &Arc<engine::Engine>, code: &str, src: &str, device: &str)
         .unwrap_or_default();
     let summary = json!({
         "route": routed, "focused": focused, "copied": copied, "whitelist": whitelist,
+        "partial": routed == "typed" && units > 0 && attempted_of(&text, enter) != units,
         "typed_text": text, "fields": rows, "typed_units": units, "stripped_control": dropped,
         "raw": code, "src": src, "device": device,
     });
@@ -141,10 +152,14 @@ fn route_scan(engine: &Arc<engine::Engine>, code: &str, src: &str, device: &str)
     summary
 }
 
+fn attempted_of(text: &str, enter: bool) -> usize {
+    text.encode_utf16().count() + usize::from(enter)
+}
+
 fn install_scan_hook(runtime: &Arc<Runtime>, emitter: &AppHandle) {
     let cb_engine = runtime.cfg.clone();
     let app = emitter.clone();
-    *runtime.cfg.on_scan.lock().unwrap() = Some(Box::new(move |code: &str, src: &str, device: &str| {
+    *runtime.cfg.on_scan.lock().unwrap() = Some(Arc::new(move |code: &str, src: &str, device: &str| {
         let summary = route_scan(&cb_engine, code, src, device);
         let _ = app.emit("scan", summary);
     }));
@@ -343,7 +358,7 @@ fn run_headless() {
     };
     {
         let eng = engine.clone();
-        *engine.on_scan.lock().unwrap() = Some(Box::new(move |code: &str, src: &str, device: &str| {
+        *engine.on_scan.lock().unwrap() = Some(Arc::new(move |code: &str, src: &str, device: &str| {
             let summary = route_scan(&eng, code, src, device);
             println!("[scan] {code} -> {}", summary["route"]);
             let _ = std::io::stdout().flush();

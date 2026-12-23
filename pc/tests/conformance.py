@@ -99,6 +99,19 @@ def run(base, cfg_path, label="impl"):
     check("new token works, old one is dead", status == 200, f"http={status}")
     status, _ = pair(base, proto.unb64(dev_token), dev_a, "ConfA", fresh=False)
     check("stale token rejected", status == 403, f"http={status}")
+
+    # Audit claim under test: "PC-side unbind can be silently replayed by the phone".
+    # It cannot, because a phone holding a device token always sends fresh=false, and
+    # fresh is only cleared by applyPairing(), i.e. by an actual QR scan. So unbinding
+    # needs no tombstone list - the invariant is what must be protected.
+    dev_c = f"conf-c-{uuid.uuid4().hex[:8]}"
+    status, body_c = pair(base, secret, dev_c, "ConfC")
+    tok_c = body_c.get("token", "")
+    request(base, "POST", "/unpair", {}, sid=body_c.get("sid", ""))
+    status, _ = pair(base, proto.unb64(tok_c), dev_c, "ConfC", fresh=False)
+    check("unbound device cannot re-auth with its old token", status == 403, f"http={status}")
+    status, _ = pair(base, secret, dev_c, "ConfC", fresh=True)
+    check("re-pair after unbind needs the pairing secret", status == 200, f"http={status}")
     sid = body.get("sid", sid)
 
     status, body = request(base, "POST", "/scan", {"code": marker, "src": "camera"}, sid=sid)
