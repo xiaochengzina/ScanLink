@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
+import android.graphics.Outline
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.util.Log
@@ -18,6 +19,7 @@ import android.os.Vibrator
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.ViewOutlineProvider
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
@@ -92,6 +94,16 @@ class MainActivity : AppCompatActivity() {
             val id = resources.getIdentifier(name, "id", packageName)
             if (id != 0) findViewById<View?>(id)?.visibility = View.GONE
         }
+        // SurfaceView composites on its own layer and ignores clipToOutline, so the
+        // preview must be a TextureView before it can be clipped to rounded corners.
+        scanner.barcodeView.setUseTextureView(true)
+        val radius = 8f * resources.displayMetrics.density
+        scanner.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, radius)
+            }
+        }
+        scanner.clipToOutline = true
         scanner.decodeContinuous(callback)
         findViewById<View>(R.id.btn_start).setOnClickListener { pairingMode = true; render() }
         findViewById<View>(R.id.btn_gallery).setOnClickListener {
