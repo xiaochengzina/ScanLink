@@ -274,30 +274,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Camera1 focus areas are expressed in the un-rotated preview buffer, so the tap is
-     * mapped back through the transform the library already applied to the TextureView.
-     * Re-deriving rotation and centre-crop here would be a second implementation to get wrong.
+     * Camera1 focus areas are expressed in the preview buffer, so the tap is mapped through
+     * the transform the library already applied to the TextureView instead of re-deriving
+     * rotation and centre-crop here. The direction is chosen by which one turns framingRect
+     * into previewFramingRect; both are the same physical region in the two spaces.
+     *
+     * Measured on a Honor AAK-AN00: previewFramingRect is null and the changeCameraParameters
+     * callback never runs, so nothing here takes effect on that device.
      */
     private fun focusAt(x: Float, y: Float) {
         showRing(x, y)
-        val preview = scanner.barcodeView.previewSize
-        val texture = textureView()
-        if (preview == null || texture == null || preview.width <= 0 || preview.height <= 0) {
-            Log.i("ScanLink", "tap focus skipped: preview=$preview texture=${texture != null}")
-            return
-        }
+        val texture = textureView() ?: return
         val forward = Matrix()
         texture.getTransform(forward)
-        val values = FloatArray(9)
-        forward.getValues(values)
         val backward = Matrix(forward)
-        if (!backward.invert(backward)) {
-            Log.w("ScanLink", "tap focus: texture transform is not invertible")
-            return
-        }
-        // The library already reports the same physical region in both spaces, so whichever
-        // direction reproduces previewFramingRect from framingRect is the direction that maps
-        // a tap into preview pixels. Guessing the sign of getTransform would be a silent bug.
+        if (!backward.invert(backward)) return
         val viewRect = scanner.barcodeView.framingRect ?: return
         val prevRect = scanner.barcodeView.previewFramingRect ?: return
         val viaForward = floatArrayOf(viewRect.left.toFloat(), viewRect.top.toFloat(), viewRect.right.toFloat(), viewRect.bottom.toFloat())
@@ -314,45 +305,37 @@ class MainActivity : AppCompatActivity() {
         val backwardError = errorOf(viaBackward)
         val useForward = forwardError <= backwardError
         val best = minOf(forwardError, backwardError)
-        Log.i(
-            "ScanLink",
-            "tap focus probe view=$viewRect prev=$prevRect fwd=${viaForward.joinToString(",")} " +
-                "inv=${viaBackward.joinToString(",")} m=${values.joinToString(",")} " +
-                "pick=${if (useForward) "getTransform" else "inverse"} err=${best.toInt()}",
-        )
         if (best > prevRect.width() * 0.2f) {
             // Neither direction lines up: this device's transform cannot be trusted, and
             // focusing a wrong point is worse than not reacting to the tap.
-            Log.w("ScanLink", "tap focus skipped: mapping does not match the preview framing rect")
+            Log.w("ScanLink", "tap focus refused, no transform direction matches view=$viewRect prev=$prevRect")
             return
         }
         val mapper = if (useForward) forward else backward
         val point = floatArrayOf(x - texture.left, y - texture.top)
         mapper.mapPoints(point)
-        val px = point[0].coerceIn(1f, preview.width - 2f)
-        val py = point[1].coerceIn(1f, preview.height - 2f)
-        val half = (minOf(preview.width, preview.height) * 0.12f).toInt().coerceAtLeast(2)
-        val left = (px - half).toInt().coerceIn(0, preview.width - 2)
-        val top = (py - half).toInt().coerceIn(0, preview.height - 2)
-        val right = (px + half).toInt().coerceIn(left + 2, preview.width)
-        val bottom = (py + half).toInt().coerceIn(top + 2, preview.height)
-        fun edge(value: Int, span: Int): Int = value * 2000 / span - 1000
-        val area = android.graphics.Rect(
-            edge(left, preview.width), edge(top, preview.height),
-            edge(right, preview.width), edge(bottom, preview.height),
-        )
         scanner.changeCameraParameters { parameters ->
+            // CameraPreview.getPreviewSize() reports null here even with a live preview; the
+            // driver always knows the buffer it is producing.
+            val buffer = parameters.previewSize ?: return@changeCameraParameters parameters
             val slots = parameters.maxNumFocusAreas
-            val meterSlots = parameters.maxNumMeteringAreas
-            Log.i(
-                "ScanLink",
-                "tap focus tap=$x,$y px=${px.toInt()},${py.toInt()} area=$area preview=${preview.width}x${preview.height} " +
-                    "focusSlots=$slots meterSlots=$meterSlots mode=${parameters.focusMode}",
+            if (buffer.width <= 0 || buffer.height <= 0 || slots <= 0) return@changeCameraParameters parameters
+            val px = point[0].coerceIn(1f, buffer.width - 2f)
+            val py = point[1].coerceIn(1f, buffer.height - 2f)
+            val half = (minOf(buffer.width, buffer.height) * 0.12f).toInt().coerceAtLeast(2)
+            val left = (px - half).toInt().coerceIn(0, buffer.width - 2)
+            val top = (py - half).toInt().coerceIn(0, buffer.height - 2)
+            val right = (px + half).toInt().coerceIn(left + 2, buffer.width)
+            val bottom = (py + half).toInt().coerceIn(top + 2, buffer.height)
+            fun edge(value: Int, span: Int): Int = value * 2000 / span - 1000
+            val area = android.graphics.Rect(
+                edge(left, buffer.width), edge(top, buffer.height),
+                edge(right, buffer.width), edge(bottom, buffer.height),
             )
-            if (slots <= 0) return@changeCameraParameters parameters
             val areas = listOf(android.hardware.Camera.Area(area, 1000))
             parameters.focusAreas = areas
-            if (meterSlots > 0) parameters.meteringAreas = areas
+            if (parameters.maxNumMeteringAreas > 0) parameters.meteringAreas = areas
+            Log.i("ScanLink", "tap focus px=${px.toInt()},${py.toInt()} area=$area buffer=${buffer.width}x${buffer.height}")
             parameters
         }
     }
