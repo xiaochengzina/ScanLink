@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.graphics.Outline
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -17,7 +18,9 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.Gravity
+import android.view.GestureDetector
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.ViewOutlineProvider
@@ -43,6 +46,7 @@ import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import org.json.JSONObject
 import java.net.URLDecoder
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 private const val DOUBLE_TAP_MS = 300L
 
@@ -54,6 +58,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var clearBtn: TextView
     private lateinit var brackets: FrameLayout
     private lateinit var modeChip: TextView
+    private lateinit var tapArea: View
+    private lateinit var focusRing: ImageView
     private lateinit var fieldsScroll: ScrollView
     private lateinit var fieldsList: LinearLayout
     private val executor = Executors.newSingleThreadExecutor()
@@ -123,6 +129,8 @@ class MainActivity : AppCompatActivity() {
         clearBtn = findViewById(R.id.btn_clear)
         brackets = findViewById(R.id.bracket_box)
         modeChip = findViewById(R.id.tv_mode)
+        tapArea = findViewById(R.id.tap_focus)
+        focusRing = findViewById(R.id.focus_ring)
         fieldsScroll = findViewById(R.id.fields_scroll)
         fieldsList = findViewById(R.id.fields_list)
         for (name in arrayOf("zxing_viewfinder_view", "zxing_status_view")) {
@@ -141,6 +149,10 @@ class MainActivity : AppCompatActivity() {
         scanner.clipToOutline = true
         scanner.decodeContinuous(callback)
         applyScanMode()
+        val tap = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapUp(event: MotionEvent): Boolean { focusAt(event.x, event.y); return true }
+        })
+        tapArea.setOnTouchListener { _, event -> tap.onTouchEvent(event); true }
         findViewById<View>(R.id.btn_start).setOnClickListener { pairingMode = true; render() }
         findViewById<View>(R.id.btn_gallery).setOnClickListener {
             pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -259,6 +271,116 @@ class MainActivity : AppCompatActivity() {
         lp.topMargin = inset + rect.top
         brackets.layoutParams = lp
         Log.i("ScanLink", "framing rect ${rect.width()}x${rect.height()} at ${rect.left},${rect.top}")
+    }
+
+    /**
+     * Camera1 focus areas are expressed in the un-rotated preview buffer, so the tap is
+     * mapped back through the transform the library already applied to the TextureView.
+     * Re-deriving rotation and centre-crop here would be a second implementation to get wrong.
+     */
+    private fun focusAt(x: Float, y: Float) {
+        showRing(x, y)
+        val preview = scanner.barcodeView.previewSize
+        val texture = textureView()
+        if (preview == null || texture == null || preview.width <= 0 || preview.height <= 0) {
+            Log.i("ScanLink", "tap focus skipped: preview=$preview texture=${texture != null}")
+            return
+        }
+        val forward = Matrix()
+        texture.getTransform(forward)
+        val values = FloatArray(9)
+        forward.getValues(values)
+        val backward = Matrix(forward)
+        if (!backward.invert(backward)) {
+            Log.w("ScanLink", "tap focus: texture transform is not invertible")
+            return
+        }
+        // The library already reports the same physical region in both spaces, so whichever
+        // direction reproduces previewFramingRect from framingRect is the direction that maps
+        // a tap into preview pixels. Guessing the sign of getTransform would be a silent bug.
+        val viewRect = scanner.barcodeView.framingRect ?: return
+        val prevRect = scanner.barcodeView.previewFramingRect ?: return
+        val viaForward = floatArrayOf(viewRect.left.toFloat(), viewRect.top.toFloat(), viewRect.right.toFloat(), viewRect.bottom.toFloat())
+        forward.mapPoints(viaForward)
+        val viaBackward = floatArrayOf(viewRect.left.toFloat(), viewRect.top.toFloat(), viewRect.right.toFloat(), viewRect.bottom.toFloat())
+        backward.mapPoints(viaBackward)
+        val want = floatArrayOf(prevRect.left.toFloat(), prevRect.top.toFloat(), prevRect.right.toFloat(), prevRect.bottom.toFloat())
+        fun errorOf(mapped: FloatArray): Float {
+            var total = 0f
+            for (index in 0..3) total += abs(mapped[index] - want[index])
+            return total / 4f
+        }
+        val forwardError = errorOf(viaForward)
+        val backwardError = errorOf(viaBackward)
+        val useForward = forwardError <= backwardError
+        val best = minOf(forwardError, backwardError)
+        Log.i(
+            "ScanLink",
+            "tap focus probe view=$viewRect prev=$prevRect fwd=${viaForward.joinToString(",")} " +
+                "inv=${viaBackward.joinToString(",")} m=${values.joinToString(",")} " +
+                "pick=${if (useForward) "getTransform" else "inverse"} err=${best.toInt()}",
+        )
+        if (best > prevRect.width() * 0.2f) {
+            // Neither direction lines up: this device's transform cannot be trusted, and
+            // focusing a wrong point is worse than not reacting to the tap.
+            Log.w("ScanLink", "tap focus skipped: mapping does not match the preview framing rect")
+            return
+        }
+        val mapper = if (useForward) forward else backward
+        val point = floatArrayOf(x - texture.left, y - texture.top)
+        mapper.mapPoints(point)
+        val px = point[0].coerceIn(1f, preview.width - 2f)
+        val py = point[1].coerceIn(1f, preview.height - 2f)
+        val half = (minOf(preview.width, preview.height) * 0.12f).toInt().coerceAtLeast(2)
+        val left = (px - half).toInt().coerceIn(0, preview.width - 2)
+        val top = (py - half).toInt().coerceIn(0, preview.height - 2)
+        val right = (px + half).toInt().coerceIn(left + 2, preview.width)
+        val bottom = (py + half).toInt().coerceIn(top + 2, preview.height)
+        fun edge(value: Int, span: Int): Int = value * 2000 / span - 1000
+        val area = android.graphics.Rect(
+            edge(left, preview.width), edge(top, preview.height),
+            edge(right, preview.width), edge(bottom, preview.height),
+        )
+        scanner.changeCameraParameters { parameters ->
+            val slots = parameters.maxNumFocusAreas
+            val meterSlots = parameters.maxNumMeteringAreas
+            Log.i(
+                "ScanLink",
+                "tap focus tap=$x,$y px=${px.toInt()},${py.toInt()} area=$area preview=${preview.width}x${preview.height} " +
+                    "focusSlots=$slots meterSlots=$meterSlots mode=${parameters.focusMode}",
+            )
+            if (slots <= 0) return@changeCameraParameters parameters
+            val areas = listOf(android.hardware.Camera.Area(area, 1000))
+            parameters.focusAreas = areas
+            if (meterSlots > 0) parameters.meteringAreas = areas
+            parameters
+        }
+    }
+
+    private fun textureView(): android.view.TextureView? {
+        val group = scanner.barcodeView
+        for (index in 0 until group.childCount) {
+            val child = group.getChildAt(index)
+            if (child is android.view.TextureView) return child
+        }
+        return null
+    }
+
+    private fun showRing(x: Float, y: Float) {
+        val size = (56 * resources.displayMetrics.density).toInt()
+        val lp = focusRing.layoutParams as FrameLayout.LayoutParams
+        lp.leftMargin = (tapArea.left + x - size / 2f).toInt()
+        lp.topMargin = (tapArea.top + y - size / 2f).toInt()
+        focusRing.layoutParams = lp
+        focusRing.animate().cancel()
+        focusRing.alpha = 1f
+        focusRing.visibility = View.VISIBLE
+        focusRing.animate()
+            .alpha(0f)
+            .setStartDelay(420L)
+            .setDuration(260L)
+            .withEndAction { focusRing.visibility = View.GONE }
+            .start()
     }
 
     private fun applyScanMode() {

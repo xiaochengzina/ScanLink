@@ -115,6 +115,12 @@
                 android:layout_height="match_parent"
                 android:layout_margin="12dp" />
 
+            <View
+                android:id="@+id/tap_focus"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_margin="12dp" />
+
             <TextView
                 android:id="@+id/tv_mode"
                 android:layout_width="wrap_content"
@@ -208,6 +214,15 @@
                 android:textColor="@color/white"
                 android:textSize="16sp"
                 android:textStyle="bold"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/focus_ring"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:layout_gravity="top|start"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_focus_ring"
                 android:visibility="gone" />
         </FrameLayout>
 
