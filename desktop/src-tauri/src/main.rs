@@ -152,8 +152,8 @@ fn show_main_window(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, WINDOW, tauri::WebviewUrl::App("index.html".into()))
         .title("ScanLink")
-        .inner_size(1060.0, 860.0)
-        .min_inner_size(900.0, 700.0)
+        .inner_size(960.0, 780.0)
+        .min_inner_size(820.0, 640.0)
         .center()
         .visible(true)
         .build();
