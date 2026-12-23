@@ -27,28 +27,25 @@
         <button class="ghost" id="copy-payload">复制配对码</button>
       </section>
 
-      <section class="stack">
-        <div class="card">
-          <h2>设备</h2>
-          <ul class="devices" id="devices"><li class="empty">还没有配对设备</li></ul>
-        </div>
+      <section class="card">
+        <h2>设备</h2>
+        <ul class="devices" id="devices"><li class="empty">还没有配对设备</li></ul>
+      </section>
 
-        <div class="card">
-          <h2>最近一码</h2>
-          <div class="code" id="last-code">—</div>
-          <div class="route" id="route"></div>
-          <table class="fields" id="fields" hidden></table>
-        </div>
+      <section class="card">
+        <h2>最近一码</h2>
+        <div class="code" id="last-code">—</div>
+        <div class="route" id="route"></div>
+        <table class="fields" id="fields" hidden></table>
+      </section>
 
-        <div class="card">
-          <h2>投递</h2>
-          <label class="row"><span>打进当前焦点窗口</span><span class="sw"><input type="checkbox" id="f-typing" /><i></i></span></label>
-          <label class="row"><span>码后自动补回车</span><span class="sw"><input type="checkbox" id="f-enter" /><i></i></span></label>
-          <label class="row"><span>开机自动启动</span><span class="sw"><input type="checkbox" id="f-autostart" /><i></i></span></label>
-          <div class="row">
-            <span>焦点白名单</span>
-            <input type="text" id="f-wl" placeholder="留空 = 任意窗口" />
-          </div>
+      <section class="card settings">
+        <h2>投递</h2>
+        <div class="opts">
+          <label class="opt"><span>打进当前焦点窗口</span><span class="sw"><input type="checkbox" id="f-typing" /><i></i></span></label>
+          <label class="opt"><span>码后自动补回车</span><span class="sw"><input type="checkbox" id="f-enter" /><i></i></span></label>
+          <label class="opt"><span>开机自动启动</span><span class="sw"><input type="checkbox" id="f-autostart" /><i></i></span></label>
+          <label class="opt wide"><span>焦点白名单</span><input type="text" id="f-wl" placeholder="留空 = 任意窗口" /></label>
         </div>
       </section>
     </main>

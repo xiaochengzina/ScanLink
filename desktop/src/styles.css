@@ -51,23 +51,36 @@ body {
 
 main {
   display: grid;
-  grid-template-columns: 300px 1fr;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  grid-template-areas:
+    "pair devices"
+    "pair last"
+    "settings settings";
   gap: 16px;
   padding: 0 24px 12px;
-  align-items: start;
   max-width: 1120px;
   margin: 0 auto;
   width: 100%;
 }
-.stack { display: grid; gap: 16px; }
+.pair { grid-area: pair; }
+main > .card:nth-of-type(2) { grid-area: devices; }
+main > .card:nth-of-type(3) { grid-area: last; }
+.settings { grid-area: settings; }
+/* right column boxes fill the pairing card's height, like the sketch */
+main > .card:nth-of-type(2), main > .card:nth-of-type(3) {
+  display: flex;
+  flex-direction: column;
+}
+main > .card:nth-of-type(3) .fields { margin-top: auto; }
 
 .card { background: #fff; border-radius: var(--radius); padding: 18px; }
 h2 { margin: 0 0 12px; font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: 0.3px; }
 
-.pair { text-align: center; }
+.pair { text-align: center; display: flex; flex-direction: column; justify-content: center; }
 .qr {
-  width: 196px;
-  height: 196px;
+  width: min(100%, 232px);
+  aspect-ratio: 1;
+  height: auto;
   margin: 4px auto 14px;
   border-radius: 14px;
   padding: 10px;
@@ -155,6 +168,23 @@ button.unpair.yes { background: var(--bad); border-color: var(--bad); color: #ff
 }
 .fields tr:last-child th, .fields tr:last-child td { border-bottom: none; }
 .fields .fallback td { color: var(--muted); font-weight: 400; }
+
+/* bottom full-width settings: options flow on one line */
+.opts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; }
+.opt { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.opt.wide { flex: 1 1 260px; justify-content: space-between; gap: 14px; }
+.opt input[type="text"] {
+  flex: 1;
+  max-width: 260px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font: 13px ui-monospace, Consolas, monospace;
+}
+.opt input[type="text"]:focus { outline: none; border-color: var(--brand); }
+.opt input::placeholder { color: #b8b8b8; font-family: inherit; }
 
 .row {
   display: flex;
