@@ -155,9 +155,9 @@
 
             <ScrollView
                 android:id="@+id/fields_scroll"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="bottom"
+                android:layout_gravity="bottom|center_horizontal"
                 android:layout_marginHorizontal="14dp"
                 android:layout_marginBottom="84dp"
                 android:background="@drawable/bg_fields_card"
@@ -168,7 +168,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="12dp" />
+                    android:padding="10dp" />
             </ScrollView>
 
             <TextView

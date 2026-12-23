@@ -350,13 +350,14 @@ class MainActivity : AppCompatActivity() {
                 text = row.label
                 setTextColor(getColor(R.color.muted))
                 textSize = 13f
-                layoutParams = LinearLayout.LayoutParams((84 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+                layoutParams = LinearLayout.LayoutParams((66 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
             }
             val value = TextView(this).apply {
                 text = row.value.ifEmpty { "—" }
                 setTextColor(getColor(R.color.ink))
                 textSize = 14f
                 isSingleLine = true
+                maxWidth = (168 * density).toInt()
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }
             line.addView(label)
