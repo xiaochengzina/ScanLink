@@ -59,6 +59,7 @@ pub fn defaults() -> Config {
 }
 
 const CONFIG_FILE: &str = "config.json";
+static SAVE_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 pub fn load() -> Config {
     load_from(&config_path())
@@ -70,21 +71,41 @@ pub fn load() -> Config {
 /// file parsed as "no config at all".
 fn load_from(dir: &Path) -> Config {
     let path = dir.join(CONFIG_FILE);
-    let raw = match std::fs::read_to_string(&path) {
+    let raw = match read_with_retry(&path) {
         Ok(raw) => raw,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             let cfg = defaults();
             let _ = save_to(dir, &cfg);
             return cfg;
         }
-        // Present but unreadable (locked by an editor or a scanner): quarantining it is
-        // still better than minting a secret over the top of it.
+        // Present but unreadable: quarantining it is still better than minting a secret over
+        // the top of it, and quarantine itself refuses to overwrite anything it cannot move.
         Err(_) => return quarantine(dir),
     };
     match serde_json::from_str::<Config>(&raw) {
         Ok(cfg) if crate::proto::unb64(&cfg.secret).len() == 32 => cfg,
-        _ => return quarantine(dir),
+        _ => quarantine(dir),
     }
+}
+
+/// On Windows a passing antivirus scan, an indexer or a backup can hold the file long enough to
+/// fail an ordinary read. That is not a corrupt config, and treating it as one would rotate the
+/// pairing secret and force every phone to re-scan the QR.
+fn read_with_retry(path: &Path) -> std::io::Result<String> {
+    let mut last = std::io::Error::new(std::io::ErrorKind::Other, "unreadable");
+    for attempt in 0..4 {
+        match std::fs::read_to_string(path) {
+            Ok(raw) => return Ok(raw),
+            Err(error) => {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    return Err(error);
+                }
+                last = error;
+                std::thread::sleep(std::time::Duration::from_millis(75 * (attempt + 1)));
+            }
+        }
+    }
+    Err(last)
 }
 
 fn quarantine(dir: &Path) -> Config {
@@ -115,14 +136,23 @@ fn save_to(dir: &Path, cfg: &Config) -> std::io::Result<()> {
     use std::io::Write;
     std::fs::create_dir_all(dir)?;
     let raw = serde_json::to_string_pretty(cfg)?;
-    let tmp = dir.join(format!("{CONFIG_FILE}.tmp"));
-    let mut file = std::fs::File::create(&tmp)?;
-    file.write_all(raw.as_bytes())?;
-    // Without this, a power loss can leave the renamed entry with no bytes behind it.
-    file.sync_all()?;
-    drop(file);
-    std::fs::rename(&tmp, dir.join(CONFIG_FILE))?;
-    Ok(())
+    // Unique per call: saves come from the HTTP handler threads and from the IPC commands, and
+    // two writers sharing one temp path would truncate each other and could rename a
+    // half-written file into place - the exact failure this function exists to prevent.
+    let seq = SAVE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!("{CONFIG_FILE}.tmp-{}-{seq}", std::process::id()));
+    let result = (|| -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(raw.as_bytes())?;
+        // Without this, a power loss can leave the renamed entry with no bytes behind it.
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, dir.join(CONFIG_FILE))
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 #[cfg(test)]
@@ -191,15 +221,48 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_saves_never_publish_a_torn_file() {
+        // The bug this guards: a shared temp name lets two writer threads truncate each other and
+        // rename a half-written file into place.
+        let base = dir("concurrent");
+        let threads: Vec<_> = (0..12u8)
+            .map(|n| {
+                let path = base.clone();
+                std::thread::spawn(move || {
+                    for round in 0..25 {
+                        let mut cfg = defaults();
+                        cfg.secret = crate::proto::b64(&[n; 32]);
+                        cfg.pc_name = format!("pc-{n}-{round}");
+                        save_to(&path, &cfg).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let raw = std::fs::read_to_string(base.join("config.json")).unwrap();
+        let parsed: Config = serde_json::from_str(&raw).expect("file is always whole");
+        assert_eq!(crate::proto::unb64(&parsed.secret).len(), 32);
+        assert!(parsed.pc_name.starts_with("pc-"));
+        let leftovers: Vec<_> = std::fs::read_dir(&base)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "temp files left behind: {leftovers:?}");
+    }
+
+    #[test]
     fn an_interrupted_write_cannot_touch_the_live_file() {
         let base = dir("interrupted");
         let mut cfg = defaults();
         cfg.secret = crate::proto::b64(&[3u8; 32]);
         cfg.devices.insert("dev-a".into(), Device { name: "A".into(), token: "t".into() });
         save_to(&base, &cfg).unwrap();
-        // A kill between creating the temp file and renaming it leaves only the temp
-        // file half-written, which is the whole point of not writing in place.
-        std::fs::write(base.join("config.json.tmp"), "{\"v\":1,\"secr").unwrap();
+        // A kill between creating the temp file and renaming it leaves only the temp file
+        // half-written, which is the whole point of not writing in place.
+        std::fs::write(base.join("config.json.tmp-12345-99"), "{\"v\":1,\"secr").unwrap();
         let back = load_from(&base);
         assert_eq!(back.secret, cfg.secret, "the live config must be untouched");
         assert_eq!(back.devices.len(), 1);
