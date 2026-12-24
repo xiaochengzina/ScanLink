@@ -3,11 +3,9 @@ package com.lan.scanlink
 import android.graphics.Bitmap
 import android.util.Log
 import android.util.Base64
-import com.google.zxing.BinaryBitmap
+import com.google.zxing.BarcodeFormat
 import com.google.zxing.DecodeHintType
-import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
-import com.google.zxing.common.HybridBinarizer
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.DatagramPacket
@@ -183,7 +181,12 @@ object NetClient {
         return found.values.toList()
     }
 
-    fun decodeBitmap(bitmap: Bitmap): String? {
+    /**
+     * Still-image entry point (gallery pick and the adb decode hook). It deliberately shares the
+     * live view's decoder: keeping a second, simpler implementation is how the two paths drifted
+     * apart, and a label that scanned from the camera refused to scan from a screenshot.
+     */
+    fun decodeBitmap(bitmap: Bitmap, formats: Collection<BarcodeFormat>): String? {
         val longest = maxOf(bitmap.width, bitmap.height)
         val scaled = if (longest <= 1400) bitmap else {
             val ratio = 1400.0 / longest
@@ -192,30 +195,20 @@ object NetClient {
         val pixels = IntArray(scaled.width * scaled.height)
         scaled.getPixels(pixels, 0, scaled.width, 0, 0, scaled.width, scaled.height)
         if (scaled !== bitmap) scaled.recycle()
-        val hints: Map<DecodeHintType, Any> = mapOf(DecodeHintType.TRY_HARDER to true)
-        // Same reversed-polarity case as the live view: an engraved light-on-dark label only
-        // shows up once the luminance is flipped.
-        decodeFrom(pixels, scaled.width, scaled.height, false, hints)?.let { return it }
-        return decodeFrom(pixels, scaled.width, scaled.height, true, hints)
+        val decoder = RobustDecoderFactory(formats).createDecoder(mapOf(DecodeHintType.TRY_HARDER to true))
+        val source = RGBLuminanceSource(scaled.width, scaled.height, pixels)
+        decoder.decode(source)?.text?.let { return it }
+        // A still gets both polarities outright; the live view only has to alternate because it
+        // would otherwise double the work on every frame.
+        return decoder.decode(inverted(pixels, scaled.width, scaled.height))?.text
     }
 
-    private fun decodeFrom(
-        pixels: IntArray,
-        width: Int,
-        height: Int,
-        invert: Boolean,
-        hints: Map<DecodeHintType, Any>,
-    ): String? {
+    private fun inverted(pixels: IntArray, width: Int, height: Int): RGBLuminanceSource {
         val data = IntArray(pixels.size)
         for (index in pixels.indices) {
-            val grey = if (invert) 255 - (pixels[index] and 0xFF) else pixels[index] and 0xFF
+            val grey = 255 - (pixels[index] and 0xFF)
             data[index] = -0x1000000 or (grey shl 16) or (grey shl 8) or grey
         }
-        return try {
-            val source = RGBLuminanceSource(width, height, data)
-            MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(source)), hints).text
-        } catch (error: Exception) {
-            null
-        }
+        return RGBLuminanceSource(width, height, data)
     }
 }

@@ -108,7 +108,7 @@ class MainActivity : AppCompatActivity() {
                 Log.w("ScanLink", "image read failed: ${error.javaClass.simpleName}")
                 null
             }
-            val code = bitmap?.let { NetClient.decodeBitmap(it) }
+            val code = bitmap?.let { NetClient.decodeBitmap(it, effectiveMode().formats()) }
             bitmap?.recycle()
             ui.post {
                 if (code != null) handleCode(code, "image") else toast(getString(R.string.no_code_in_image))
