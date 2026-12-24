@@ -374,13 +374,16 @@ class MainActivity : AppCompatActivity() {
                 .invoke(instance) ?: return
             val camera = manager.javaClass.getMethod("getCamera").invoke(manager)
                 as? android.hardware.Camera ?: return
-            // Throws on some drivers when nothing is focusing; the run below is what matters.
-            try {
-                camera.cancelAutoFocus()
-            } catch (ignored: Exception) {
-            }
+            // Deliberately not calling cancelAutoFocus(). Android does not deliver the pending
+            // callback when a focus run is cancelled, and the library's AutoFocusManager re-arms
+            // its next run from exactly that callback - so cancelling once killed continuous
+            // autofocus for the rest of the session. If a run is already in flight this throws
+            // and we give up on immediacy: that run, or the next one within two seconds, uses the
+            // areas written just above.
             camera.autoFocus { _, _ -> }
         } catch (error: Exception) {
+            // Thrown when the library's own run is still in flight; that run picks up the areas
+            // written above, so giving up on immediacy here costs at most two seconds.
             Log.i("ScanLink", "immediate focus unavailable: ${error.javaClass.simpleName}")
         }
     }
