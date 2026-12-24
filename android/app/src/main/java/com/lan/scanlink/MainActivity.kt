@@ -45,7 +45,6 @@ import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import org.json.JSONObject
 import java.net.URLDecoder
 import java.util.concurrent.Executors
-import kotlin.math.abs
 
 private const val HOLD_MS = 1000L
 private const val AF_IDLE_MS = 3000L
@@ -202,7 +201,8 @@ class MainActivity : AppCompatActivity() {
         handleCommandIntent(intent)
     }
 
-    // adb-triggered entry points; the picker button itself is hidden from the UI.
+    // adb-triggered entry points, kept alongside the on-screen buttons so a test can drive the
+    // same paths without touching the UI.
     private fun handleCommandIntent(cmd: Intent?) {
         when (cmd?.getStringExtra("action")) {
             "pick" -> pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -309,8 +309,8 @@ class MainActivity : AppCompatActivity() {
      * same error. Everything below comes from three numbers that do agree: the view size, the
      * driver's preview size, and Camera.getCameraInfo().orientation.
      */
-    private fun focusAt(x: Float, y: Float, showIndicator: Boolean = true) {
-        if (showIndicator) showRing(x, y)
+    private fun focusAt(x: Float, y: Float) {
+        showRing(x, y)
         val texture = textureView() ?: return
         val viewWidth = texture.width.toFloat()
         val viewHeight = texture.height.toFloat()
@@ -318,6 +318,7 @@ class MainActivity : AppCompatActivity() {
         val rotation = displayRotation()
         val tapX = x - texture.left
         val tapY = y - texture.top
+        var areasApplied = false
         scanner.changeCameraParameters { parameters ->
             // CameraPreview.getPreviewSize() reports null on a device with a live preview;
             // the driver always knows the buffer it is producing.
@@ -354,14 +355,15 @@ class MainActivity : AppCompatActivity() {
             parameters.focusAreas = areas
             if (parameters.maxNumMeteringAreas > 0) parameters.meteringAreas = areas
             Log.i("ScanLink", "tap focus $area buffer=${width}x$height rot=$rotation")
+            areasApplied = true
             parameters
         }
         // A second enqueue on the same camera thread, so this runs only after the areas above
-        // have actually been handed to the driver. Calling autoFocus inside the callback would
-        // fire it against the previous parameters, because the library applies the returned
-        // parameters only after the callback returns.
+        // have actually been handed to the driver. Calling autoFocus inside the first callback
+        // would fire it against the previous parameters, because the library applies what the
+        // callback returns only after it returns.
         scanner.changeCameraParameters { parameters ->
-            focusNow()
+            if (areasApplied) focusNow()
             parameters
         }
     }
@@ -378,8 +380,7 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             if (resumed && scannerShown() && android.os.SystemClock.uptimeMillis() - lastAimAt >= AF_IDLE_MS) {
                 lastAimAt = android.os.SystemClock.uptimeMillis()
-                releaseFocusAreas()
-                focusAt(tapArea.width / 2f, tapArea.height / 2f, showIndicator = false)
+                handBackToAuto()
             }
             ui.postDelayed(this, AF_TICK_MS)
         }
@@ -415,9 +416,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Hands the driver back to full-frame focusing. Only the idle watchdog calls this. Clearing
-     * the region right after a deliberate tap is what made aimed focus snap straight back: the
-     * next automatic run then focused whatever dominated the centre of the frame.
+     * Give the camera back to the driver's own full-frame behaviour: clear the region, then let
+     * one automatic run settle. It must not re-aim at the centre afterwards - aiming sets a
+     * region again, which would undo the clear and leave the lens permanently pinned to a small
+     * box in the middle, so labels near the edge of the viewfinder would never focus.
+     */
+    private fun handBackToAuto() {
+        Log.i("ScanLink", "focus handed back to automatic")
+        releaseFocusAreas()
+        scanner.changeCameraParameters { parameters ->
+            focusNow()
+            parameters
+        }
+    }
+
+    /**
+     * Clears the region only. Calling it right after a deliberate tap is what made aimed focus
+     * snap straight back: the next automatic run then focuses whatever dominates the centre.
      */
     private fun releaseFocusAreas() {
         scanner.changeCameraParameters { parameters ->
@@ -431,12 +446,17 @@ class MainActivity : AppCompatActivity() {
     private fun displayRotation(): Int {
         val info = android.hardware.Camera.CameraInfo()
         var orientation = 90
-        for (id in 0 until android.hardware.Camera.getNumberOfCameras()) {
-            android.hardware.Camera.getCameraInfo(id, info)
-            if (info.facing == android.hardware.Camera.CameraInfo.CAMERA_FACING_BACK) {
-                orientation = info.orientation
-                break
+        try {
+            for (id in 0 until android.hardware.Camera.getNumberOfCameras()) {
+                android.hardware.Camera.getCameraInfo(id, info)
+                if (info.facing == android.hardware.Camera.CameraInfo.CAMERA_FACING_BACK) {
+                    orientation = info.orientation
+                    break
+                }
             }
+        } catch (error: Exception) {
+            // A driver that will not describe its cameras should cost us the aim, not the app.
+            Log.w("ScanLink", "camera info unavailable: ${error.javaClass.simpleName}")
         }
         val device = when (windowManager.defaultDisplay.rotation) {
             android.view.Surface.ROTATION_90 -> 90
@@ -553,7 +573,7 @@ class MainActivity : AppCompatActivity() {
         chipHeld = true
         modeChip.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         setScanMode(
-            when (ScanMode.of(store.scanMode)) {
+            when (effectiveMode()) {
                 ScanMode.AUTO -> ScanMode.BARCODE
                 ScanMode.BARCODE -> ScanMode.QRCODE
                 ScanMode.QRCODE -> ScanMode.AUTO
@@ -562,8 +582,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** The chip is not clickable, so taps fall through to the focus area; only its bounds are
-     *  watched here, to decide whether this gesture should start the hold timer. */
+     *  watched here, to decide whether this gesture should start the hold timer. While unbound
+     *  the chip is hidden but keeps stale bounds, so a hold there must not rewrite the mode. */
     private fun overChip(x: Float, y: Float): Boolean {
+        if (modeChip.visibility != View.VISIBLE) return false
         val left = modeChip.left - tapArea.left
         val top = modeChip.top - tapArea.top
         return x >= left && x <= left + modeChip.width && y >= top && y <= top + modeChip.height
@@ -583,6 +605,9 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         resumed = false
         ui.removeCallbacks(afWatchdog)
+        // Otherwise a hold that started just before the screen went dark switches the mode while
+        // nothing is visible to show the new one.
+        ui.removeCallbacks(chipHold)
         scanner.pause()
         stopHeartbeat()
         releaseMulticast()
@@ -610,11 +635,9 @@ class MainActivity : AppCompatActivity() {
             notify(code, "dup")
             return
         }
-        if (sending) return
-        // Same "redundant read" a real scanner gun applies: a camera frame can hallucinate a
-        // code out of texture or motion blur, but it almost never hallucinates the identical
-        // string on two consecutive frames. Typed and picked codes are deliberate, so they
-        // skip the confirmation.
+        // Same "redundant read" a real scanner gun applies: a camera frame can hallucinate a code
+        // out of texture or motion blur, but it almost never hallucinates the identical string on
+        // two consecutive frames. Typed and picked codes are deliberate, so they skip it.
         if (src == "camera") {
             val now = android.os.SystemClock.uptimeMillis()
             if (pendingCode != code || now - pendingAt > CONFIRM_WINDOW_MS) {
@@ -622,7 +645,15 @@ class MainActivity : AppCompatActivity() {
                 pendingAt = now
                 return
             }
+            if (sending) {
+                // Hold the confirmed pair warm rather than letting it expire behind a slow send,
+                // which would force the code to be seen twice again from scratch afterwards.
+                pendingAt = now
+                return
+            }
             pendingCode = null
+        } else if (sending) {
+            return
         }
         sendCode(code, src)
     }
@@ -932,6 +963,9 @@ class MainActivity : AppCompatActivity() {
                 pairingMode = false
                 lockedCode = null
                 pendingCode = null
+                // Without this, a send still in flight re-latches the pill and the dedupe key for
+                // a device that has just unbound itself.
+                generation++
                 pill.visibility = View.GONE
                 applyScanMode()
                 render()

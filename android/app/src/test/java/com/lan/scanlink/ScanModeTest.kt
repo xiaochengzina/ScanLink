@@ -29,7 +29,16 @@ class ScanModeTest {
         for (risky in ScanMode.UNVERIFIED) {
             assertFalse("$risky must not be in auto", risky in auto)
         }
-        assertEquals(5, ScanMode.UNVERIFIED.size)
+        assertEquals(6, ScanMode.UNVERIFIED.size)
+        assertEquals(11, ScanMode.AUTO.formats().size)
+    }
+
+    @Test
+    fun addOnCodesAreExcludedToo() {
+        // Verified against the jar: UPCEANExtension2Reader and UPCEANExtension5Reader contain no
+        // ChecksumException at all, so an EAN-2/EAN-5 add-on read is unchecked like ITF.
+        assertFalse(BarcodeFormat.UPC_EAN_EXTENSION in ScanMode.AUTO.formats())
+        assertTrue(BarcodeFormat.UPC_EAN_EXTENSION in ScanMode.BARCODE.formats())
     }
 
     @Test

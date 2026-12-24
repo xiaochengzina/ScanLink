@@ -5,7 +5,7 @@ import com.google.zxing.BarcodeFormat
 /**
  * Which code types the viewfinder accepts.
  *
- * AUTO is "every symbology zxing can actually verify". The five left out are the ones whose
+ * AUTO is "every symbology zxing can actually verify". The six left out are the ones whose
  * readers never raise a checksum error, so a run of bars invented out of a textured surface
  * passes straight through - that is where the phantom codes come from. They stay available in
  * BARCODE for the day someone really does need one.
@@ -40,12 +40,13 @@ enum class ScanMode {
         /**
          * Checked against the bundled zxing 3.5.3 jar, not against documentation: Code128,
          * Code93 and the EAN/UPC family raise ChecksumException, and every 2D format carries
-         * Reed-Solomon. Code39 only checks when ASSUME_CODE_39_CHECK_DIGIT is set, and
-         * Codabar, ITF and the two RSS symbols never check at all.
+         * Reed-Solomon. Code39 only checks when ASSUME_CODE_39_CHECK_DIGIT is set; Codabar, ITF,
+         * the two RSS symbols and the EAN-2/EAN-5 add-on readers raise nothing at all - verified
+         * by counting ChecksumException references in each class.
          */
         val UNVERIFIED = listOf(
             BarcodeFormat.CODE_39, BarcodeFormat.CODABAR, BarcodeFormat.ITF,
-            BarcodeFormat.RSS_14, BarcodeFormat.RSS_EXPANDED,
+            BarcodeFormat.RSS_14, BarcodeFormat.RSS_EXPANDED, BarcodeFormat.UPC_EAN_EXTENSION,
         )
 
         val VERIFIED = (ONE_D + TWO_D).filter { it !in UNVERIFIED }
