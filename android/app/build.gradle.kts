@@ -14,12 +14,21 @@ android {
     namespace = "com.lan.scanlink"
     compileSdk = 35
 
+    // The bundled barcode model ships one native library per ABI, and the virtual host we
+    // distribute from caps uploads at 25 MB. Real phones in use are all ARM, so the released APK
+    // carries only those; pass -Pscanlink.abis=arm64-v8a,armeabi-v7a,x86_64 to get an
+    // emulator-capable build for testing the fallback locally.
+    val releaseAbis = (findProperty("scanlink.abis") as String?)
+        ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+        ?: listOf("arm64-v8a", "armeabi-v7a")
+
     defaultConfig {
         applicationId = "com.lan.scanlink"
         minSdk = 26
         targetSdk = 35
         versionCode = 22
         versionName = "0.1.23"
+        ndk { abiFilters.addAll(releaseAbis) }
     }
 
     signingConfigs {
