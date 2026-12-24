@@ -80,5 +80,5 @@ echo "version $version rendered into $site"
 ls -l "$site/dl" | tail -3
 du -sh "$site" | awk '{print "total upload size: "$1}'
 echo
-echo "Upload everything in $site EXCEPT orig/ and serve.js (those are local only)."
+echo "Upload everything in $site EXCEPT the orig/ folder (local archive only)."
 echo "FTP must be in BINARY mode - a text-mode transfer corrupts the exe and the apk."
