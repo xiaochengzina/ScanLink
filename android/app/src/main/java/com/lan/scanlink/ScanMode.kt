@@ -63,6 +63,16 @@ enum class ScanMode {
             BarcodeFormat.PDF_417, BarcodeFormat.MAXICODE, BarcodeFormat.CODE_128, BarcodeFormat.CODE_93,
         )
 
+        /**
+         * Formats offered to the transposed pass that rescues one-dimensional codes lying on their
+         * side. Two-dimensional readers handle rotation themselves, so only the 1-D set is needed -
+         * and EAN-8 / UPC-E are deliberately left out: in a transposed frame a scan row can cross
+         * only part of the bars, and because EAN-8 shares its left-hand encodings with EAN-13 that
+         * partial read comes out as a checksum-valid short code. Observed on a real Honor against a
+         * real EAN-13 label, where the wrong EAN-8 reached the spreadsheet.
+         */
+        val TURNED = ONE_D.filter { it != BarcodeFormat.EAN_8 && it != BarcodeFormat.UPC_E }
+
         fun of(key: String): ScanMode = entries.firstOrNull { it.key() == key } ?: AUTO
     }
 }

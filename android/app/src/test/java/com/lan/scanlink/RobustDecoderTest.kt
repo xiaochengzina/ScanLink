@@ -225,6 +225,22 @@ class RobustDecoderTest {
     }
 
     @Test
+    fun transposedPassDoesNotOfferTheConfusableShortFormats() {
+        // Field regression: with the transpose rescue enabled, a real EAN-13 label on a real Honor
+        // alternated between the correct 13 digits and a checksum-valid EAN-8, and the wrong value
+        // reached the spreadsheet. A scan row in the transposed frame can cross only part of the
+        // bars, and EAN-8 reuses EAN-13's left-hand encodings, so the short formats stay out.
+        assertTrue("EAN-8 must not be offered to the transposed pass", BarcodeFormat.EAN_8 !in ScanMode.TURNED)
+        assertTrue("UPC-E must not be offered to the transposed pass", BarcodeFormat.UPC_E !in ScanMode.TURNED)
+        assertTrue(
+            "the long codes the rescue exists for must stay in",
+            listOf(BarcodeFormat.EAN_13, BarcodeFormat.UPC_A, BarcodeFormat.CODE_128, BarcodeFormat.CODE_93)
+                .all { it in ScanMode.TURNED },
+        )
+        assertEquals(ScanMode.ONE_D.size - 2, ScanMode.TURNED.size)
+    }
+
+    @Test
     fun oneDimensionalCodesReadInAnyOrientation() {
         // zxing's one-dimensional readers only scan horizontal rows, so a label whose bars run
         // across the frame used to be unreadable however sharp it was - and in a warehouse the
@@ -263,6 +279,8 @@ class RobustDecoderTest {
                 // covered over successive frames rather than within a single call.
                 val read = (1..4).map { decoder.decode(RGBLuminanceSource(w, h, px))?.text }
                 assertTrue("$format at ${turn * 90} degrees should read, got $read", read.contains(content))
+                val other = read.filterNotNull().filter { it != content }
+                assertTrue("$format at ${turn * 90} degrees flip-flopped to $other", other.isEmpty())
             }
         }
     }

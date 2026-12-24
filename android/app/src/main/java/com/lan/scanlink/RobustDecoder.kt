@@ -26,6 +26,7 @@ import com.journeyapps.barcodescanner.DecoderFactory
 class RobustDecoder(
     reader: Reader,
     private val stretchReader: Reader,
+    private val turnedReader: Reader? = null,
     private val fallback: ((LuminanceSource) -> Result?)? = null,
     private val fallbackEveryMs: Long = 0L,
     private val hasOneD: Boolean = false,
@@ -65,8 +66,10 @@ class RobustDecoder(
             val turned = rotated90(primary, turnNext)
             turnNext = !turnNext
             if (turned != null) {
-                attempt(turned) { HybridBinarizer(it) }?.let { return it }
-                attempt(turned) { GlobalHistogramBinarizer(it) }?.let { return it }
+                // Deliberately a narrower format set - see ScanMode.TURNED.
+                val handle = turnedReader ?: reader
+                attempt(turned, handle) { HybridBinarizer(it) }?.let { return it }
+                attempt(turned, handle) { GlobalHistogramBinarizer(it) }?.let { return it }
             }
         }
         // A model-based decoder sees structures neither thresholding strategy can produce. But
@@ -208,9 +211,11 @@ class RobustDecoderFactory(
         // decoder, the live view was still the weaker one on exactly the degraded frames that need
         // the extra search. Worst case measured on an undecodable 885x895 frame: 10ms -> 13ms.
         merged[DecodeHintType.TRY_HARDER] = true
+        val oneD = formats.filter { it in ScanMode.TURNED }
         return RobustDecoder(
             readerFor(merged, formats),
             readerFor(HashMap(merged), ScanMode.STRETCHED),
+            if (oneD.isEmpty()) null else readerFor(HashMap(merged), oneD),
             fallback,
             fallbackEveryMs,
             formats.any { it in ScanMode.ONE_D },
