@@ -13,6 +13,9 @@
   :root {
     --bg:#F4F6FA; --card:#FBFCFE; --fg:#1E2430; --fg2:#5A6474; --line:#DCE3EC;
     --accent:#2C82E4; --ok:#12B886; --bad:#C4553D;
+    /* the two pill colours the app itself paints, so the page can say "amber"
+       and mean exactly the pixel the operator is looking at */
+    --app-amber:#D98A12; --app-green:#56B55B;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg:#0F131A; --card:#171C25; --fg:#E7EEF7; --fg2:#9AA6B6; --line:#2A3240; --accent:#5AA0F0; }
@@ -23,7 +26,19 @@
          "PingFang SC", "Microsoft YaHei", sans-serif; }
   main { display: grid; gap: 12px; }
   h1 { font-size: 19px; margin: 8px 0 0; }
+  .ver { font-size: 34px; font-weight: 700; line-height: 1.05; color: var(--accent);
+         letter-spacing: -0.5px; font-variant-numeric: tabular-nums; margin: 2px 0 2px; }
   .sub { color: var(--fg2); font-size: 13px; }
+  .shots { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0 0; }
+  .shot { margin: 0; flex: 0 0 auto; }
+  .shot img { display: block; width: 132px; height: 132px; border: 1px solid var(--line);
+              border-radius: 10px; background: var(--card); }
+  .shot a { font-size: 12px; }
+  .verdict { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+  .verdict td { padding: 5px 0; color: var(--fg2); vertical-align: top; }
+  .verdict td:first-child { white-space: nowrap; padding-right: 10px; color: var(--fg); }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px;
+         vertical-align: baseline; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; }
   a.btn { flex: 1 1 160px; min-height: 52px; padding: 0 16px; border-radius: 11px; background: var(--accent);
@@ -41,14 +56,16 @@
 <body>
 <main>
   <h1>扫码枪 App</h1>
+  <div class="ver">v{{VERSION}}</div>
   <div class="sub">手机当扫码枪，扫到的内容直接打进电脑当前焦点窗口。纯局域网传输，不经过任何服务器；电脑端不保存扫到的业务数据，只存配对密钥和设备令牌。</div>
+  <div class="sub" style="margin-top:4px"><b>手机和电脑请装同一个版本</b>，只装一边有些修复不生效。</div>
 
   <div class="card">
     <div class="row">
-      <a class="btn" href="dl/{{APK_NAME}}">安卓手机 APK<small>{{APK_MB}} · 安卓 8.0+</small></a>
-      <a class="btn ghost" href="dl/{{EXE_NAME}}">Windows 电脑端<small>{{EXE_MB}} · 安装包</small></a>
+      <a class="btn" href="dl/{{APK_NAME}}">安卓手机 APK<small>v{{VERSION}} · {{APK_MB}}</small></a>
+      <a class="btn ghost" href="dl/{{EXE_NAME}}">Windows 电脑端<small>v{{VERSION}} · {{EXE_MB}}</small></a>
     </div>
-    <div class="sub" style="margin-top:10px"><a href="dl/{{ZIP_NAME}}">免安装绿色版</a>（解压即用，内含界面 / 仅托盘 / 无窗口三个启动脚本）</div>
+    <div class="sub" style="margin-top:10px">APK 需安卓 8.0 及以上，不依赖 Google 服务。<a href="dl/{{ZIP_NAME}}">免安装绿色版</a>（解压即用，内含界面 / 仅托盘 / 无窗口三个启动脚本）</div>
   </div>
 
   <div class="card">
@@ -64,7 +81,42 @@
       <li>之后手机打开就自动连接；电脑换了 IP 也能自己找到</li>
       <li>手机扫到码 → 内容打进电脑当前焦点窗口</li>
     </ol>
-    <div class="sub" style="margin-top:8px">手机和电脑<b>请装同一个版本</b>，只装一边有些修复不生效。当前版本 <b>{{VERSION}}</b>。</div>
+    <div class="sub" style="margin-top:8px">取景区顶部那张卡片按住 1 秒可以切换 自动 / 条形码 / 二维码 三档。</div>
+  </div>
+
+  <div class="card">
+    <b style="font-size:14px">确认这台手机上「模型解码」是否可用</b>
+    <div class="sub" style="margin-top:6px">从 v{{VERSION}} 起，App 内置了一个模型解码器，专门救传统方法读不出的码——隔着屏幕显示的、淡到发灰的、以及<b>侧躺着的条形码</b>。它在个别机型上可能装载失败，而<b>界面不会报错</b>，只是悄悄退回旧水平。用下面两张图各扫一次就能判断。</div>
+    <div class="shots">
+      <div class="shot">
+        <img src="dl/model-selftest.png" alt="模型自测图：淡二维码压在深色底上">
+        <div class="sub" style="margin-top:6px"><a href="dl/model-selftest.png">下载自测图</a></div>
+      </div>
+      <div class="shot">
+        <img src="dl/scan-control.png" alt="对照图：清晰的二维码">
+        <div class="sub" style="margin-top:6px"><a href="dl/scan-control.png">下载对照图</a></div>
+      </div>
+    </div>
+    <ol style="margin-top:10px">
+      <li>在手机上长按上面的图存进相册（电脑上下载后传到手机也行）</li>
+      <li>打开 ScanLink，点左下角<b>相册</b>按钮，选中它</li>
+      <li>只看结果胶囊的<b>颜色</b></li>
+    </ol>
+    <table class="verdict">
+      <tr>
+        <td><span class="dot" style="background:var(--app-amber)"></span>琥珀 + 感叹号</td>
+        <td>模型在工作。<b>自测图应该是这个</b></td>
+      </tr>
+      <tr>
+        <td><span class="dot" style="background:var(--app-green)"></span>绿色 + 勾</td>
+        <td>传统解码读出来的。<b>对照图应该是这个</b></td>
+      </tr>
+      <tr>
+        <td><span class="dot" style="background:var(--fg2)"></span>提示「图片里没有码」</td>
+        <td>这台手机的模型<b>没有装载</b>——请把手机型号报上来</td>
+      </tr>
+    </table>
+    <div class="sub" style="margin-top:8px">自测图是刻意做成传统方法解不出的（54 组参数里筛出来、再逐张确认模型能读）。如果它显示成绿色，说明这台手机连传统解码也能读它，这条判定对它无效。</div>
   </div>
 
   <div class="card">

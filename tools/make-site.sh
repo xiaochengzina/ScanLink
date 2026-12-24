@@ -3,7 +3,8 @@
 #
 #   tools/make-site.sh [site-dir]        default site dir: ../driftlet-site
 #
-# It reads the version from tauri.conf.json, copies the three artifacts out of dist/,
+# It reads the version from tauri.conf.json, copies the release artifacts out of dist/ and the
+# two decoder self-test images out of tools/selftest/,
 # computes their SHA-256, cross-checks against GitHub's published digests when the API
 # is reachable, and renders tools/site-template.html into <site>/scanlink.html.
 #
@@ -26,12 +27,17 @@ missing=0
 for f in "$apk" "$exe" "$zip"; do
   [ -f "$repo/dist/$f" ] || { echo "missing dist/$f  (build and stage the release first)" >&2; missing=1; }
 done
+for f in model-selftest.png scan-control.png; do
+  [ -f "$repo/tools/selftest/$f" ] || { echo "missing tools/selftest/$f" >&2; missing=1; }
+done
 [ "$missing" -eq 0 ] || exit 1
 
 mkdir -p "$site/dl"
 # Drop every older binary so the host never ends up serving a stale APK under a new name.
 find "$site/dl" -maxdepth 1 -type f \( -name 'ScanLink*' \) -delete
 cp "$repo/dist/$apk" "$repo/dist/$exe" "$repo/dist/$zip" "$site/dl/"
+# The two decoder self-test images: the page shows them so a phone can long-press and save.
+cp "$repo/tools/selftest/model-selftest.png" "$repo/tools/selftest/scan-control.png" "$site/dl/"
 
 sum() { sha256sum "$site/dl/$1" | cut -d' ' -f1; }
 size() { stat -c %s "$site/dl/$1"; }
