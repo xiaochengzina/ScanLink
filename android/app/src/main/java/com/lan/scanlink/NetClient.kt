@@ -191,9 +191,27 @@ object NetClient {
         val pixels = IntArray(scaled.width * scaled.height)
         scaled.getPixels(pixels, 0, scaled.width, 0, 0, scaled.width, scaled.height)
         if (scaled !== bitmap) scaled.recycle()
-        val source = RGBLuminanceSource(scaled.width, scaled.height, pixels)
         val hints: Map<DecodeHintType, Any> = mapOf(DecodeHintType.TRY_HARDER to true)
+        // Same reversed-polarity case as the live view: an engraved light-on-dark label only
+        // shows up once the luminance is flipped.
+        decodeFrom(pixels, scaled.width, scaled.height, false, hints)?.let { return it }
+        return decodeFrom(pixels, scaled.width, scaled.height, true, hints)
+    }
+
+    private fun decodeFrom(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        invert: Boolean,
+        hints: Map<DecodeHintType, Any>,
+    ): String? {
+        val data = IntArray(pixels.size)
+        for (index in pixels.indices) {
+            val grey = if (invert) 255 - (pixels[index] and 0xFF) else pixels[index] and 0xFF
+            data[index] = -0x1000000 or (grey shl 16) or (grey shl 8) or grey
+        }
         return try {
+            val source = RGBLuminanceSource(width, height, data)
             MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(source)), hints).text
         } catch (error: Exception) {
             null

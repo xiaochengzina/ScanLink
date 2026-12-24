@@ -49,6 +49,7 @@ import java.util.concurrent.Executors
 private const val HOLD_MS = 1000L
 private const val AF_IDLE_MS = 3000L
 private const val AF_TICK_MS = 1000L
+private const val MIXED_POLARITY = 2
 private const val CONFIRM_WINDOW_MS = 700L
 
 class MainActivity : AppCompatActivity() {
@@ -495,7 +496,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyScanMode() {
         val mode = effectiveMode()
-        scanner.setDecoderFactory(DefaultDecoderFactory(mode.formats()))
+        // scanType 2 = MixedDecoder. With the default 0 the driver only ever sees the normal
+        // polarity, so a light-on-dark code - laser-etched on a power brick, engraved on metal -
+        // is simply never decoded no matter how steady you hold it.
+        scanner.setDecoderFactory(DefaultDecoderFactory(mode.formats(), null, null, MIXED_POLARITY))
         // An unbound phone can only pair by scanning the PC's QR code, so 条形码 must not
         // lock the user out of the very code they need. Rather than show a mode that is not
         // the one they picked, the chip waits until there is a pairing to speak of.
