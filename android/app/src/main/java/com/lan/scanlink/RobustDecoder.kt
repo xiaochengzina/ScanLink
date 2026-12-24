@@ -28,8 +28,10 @@ class RobustDecoder(
     private val stretchReader: Reader,
     private val fallback: ((LuminanceSource) -> Result?)? = null,
     private val fallbackEveryMs: Long = 0L,
+    private val hasOneD: Boolean = false,
 ) : Decoder(reader) {
     private var invertedNext = true
+    private var turnNext = false
     private var lastFallback = 0L
 
     override fun decode(source: LuminanceSource): Result? {
@@ -51,6 +53,21 @@ class RobustDecoder(
             // Only the strongly-checked formats: a stretched frame is manufactured contrast, and the
             // formats with a single mod-10 digit read phantoms out of texture once they are given it.
             attempt(stretched, stretchReader) { GlobalHistogramBinarizer(it) }?.let { return it }
+        }
+        // One-dimensional readers only scan horizontal rows, so a label whose bars run across the
+        // frame - which is random in a warehouse, since nobody orients a sticker - is unreadable no
+        // matter how sharp it is. Measured: Code128 / Code93 / EAN-13 / ITF / Code39 all fail at 90
+        // degrees while 15 and 45 degrees are fine. Transposing the plane turns columns into rows.
+        if (hasOneD) {
+            // Both transposes are needed: one of them reads the bars reversed left-to-right, which
+            // the one-dimensional readers reject. Alternating them per frame costs one extra pass
+            // instead of two, and a held-still label is covered within two frames.
+            val turned = rotated90(primary, turnNext)
+            turnNext = !turnNext
+            if (turned != null) {
+                attempt(turned) { HybridBinarizer(it) }?.let { return it }
+                attempt(turned) { GlobalHistogramBinarizer(it) }?.let { return it }
+            }
         }
         // A model-based decoder sees structures neither thresholding strategy can produce. But
         // "nothing in view" is the normal state of an open scanner, and on those frames zxing
@@ -115,6 +132,40 @@ class RobustDecoder(
         }
     }
 
+    /**
+     * Neither PlanarYUVLuminanceSource nor RGBLuminanceSource supports rotation, so the transpose
+     * is built here: column y of the original becomes row y of the result.
+     */
+    private fun rotated90(source: LuminanceSource, reverse: Boolean): LuminanceSource? {
+        val matrix = try {
+            source.matrix
+        } catch (error: Exception) {
+            return null
+        }
+        val width = source.width
+        val height = source.height
+        val out = ByteArray(matrix.size)
+        for (y in 0 until height) {
+            val row = y * width
+            for (x in 0 until width) {
+                val value = matrix[row + x]
+                out[if (reverse) (width - 1 - x) * height + y else x * height + y] = value
+            }
+        }
+        return object : LuminanceSource(height, width) {
+            override fun getRow(row: Int, pixels: ByteArray?): ByteArray {
+                val start = row * height
+                val slice = out.copyOfRange(start, start + height)
+                return if (pixels == null || pixels.size < height) slice else {
+                    System.arraycopy(slice, 0, pixels, 0, height)
+                    pixels
+                }
+            }
+
+            override fun getMatrix() = out.copyOf()
+        }
+    }
+
     private fun flip(source: LuminanceSource, inverted: Boolean): LuminanceSource = try {
         if (inverted) source.invert() else source
     } catch (error: Exception) {
@@ -162,6 +213,7 @@ class RobustDecoderFactory(
             readerFor(HashMap(merged), ScanMode.STRETCHED),
             fallback,
             fallbackEveryMs,
+            formats.any { it in ScanMode.ONE_D },
         )
     }
 

@@ -223,4 +223,47 @@ class RobustDecoderTest {
         val frames = (1..4).map { decoder.decode(RGBLuminanceSource(side, side, dark))?.text }
         assertTrue("reversed code should be read on its polarity turn, got $frames", frames.contains(content))
     }
+
+    @Test
+    fun oneDimensionalCodesReadInAnyOrientation() {
+        // zxing's one-dimensional readers only scan horizontal rows, so a label whose bars run
+        // across the frame used to be unreadable however sharp it was - and in a warehouse the
+        // sticker orientation is random. Measured before the fix: Code128, Code93, EAN-13, ITF and
+        // Code39 all failed at 90 and 270 degrees while 15 and 45 degrees were fine.
+        val cases = listOf(
+            Triple("MP2MEFDXMPNXB3B20003", BarcodeFormat.CODE_128, 600),
+            Triple("SCANLINK-93-A", BarcodeFormat.CODE_93, 600),
+            Triple("6901234567892", BarcodeFormat.EAN_13, 600),
+            Triple("1234567890", BarcodeFormat.ITF, 600),
+            Triple("SCAN39", BarcodeFormat.CODE_39, 600),
+        )
+        for ((content, format, side) in cases) {
+            val matrix = com.google.zxing.MultiFormatWriter().encode(content, format, side, 240, null)
+            val width = matrix.width
+            val height = matrix.height
+            val base = IntArray(width * height)
+            for (y in 0 until height) for (x in 0 until width) {
+                base[y * width + x] = if (matrix.get(x, y)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+            }
+            val decoder = RobustDecoderFactory(ScanMode.BARCODE.formats())
+                .createDecoder(mapOf<DecodeHintType, Any>())
+            for (turn in 0..3) {
+                var px = base
+                var w = width
+                var h = height
+                repeat(turn) {
+                    val out = IntArray(px.size)
+                    for (y in 0 until h) for (x in 0 until w) out[x * h + (h - 1 - y)] = px[y * w + x]
+                    px = out
+                    val t = w
+                    w = h
+                    h = t
+                }
+                // Polarity and transpose direction alternate per frame, so a held-still label is
+                // covered over successive frames rather than within a single call.
+                val read = (1..4).map { decoder.decode(RGBLuminanceSource(w, h, px))?.text }
+                assertTrue("$format at ${turn * 90} degrees should read, got $read", read.contains(content))
+            }
+        }
+    }
 }
