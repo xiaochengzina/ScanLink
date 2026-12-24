@@ -48,6 +48,8 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 
 private const val HOLD_MS = 1000L
+private const val AF_IDLE_MS = 10000L
+private const val AF_TICK_MS = 1000L
 private const val CONFIRM_WINDOW_MS = 700L
 
 class MainActivity : AppCompatActivity() {
@@ -75,6 +77,7 @@ class MainActivity : AppCompatActivity() {
     private var generation = 0
     private var lockedCode: String? = null
     private var chipHeld = false
+    private var lastAimAt = 0L
     private var downX = 0f
     private var downY = 0f
     private var pendingCode: String? = null
@@ -163,7 +166,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP -> {
                     ui.removeCallbacks(chipHold)
-                    if (!chipHeld) focusAt(downX, downY)
+                    if (!chipHeld) {
+                        lastAimAt = android.os.SystemClock.uptimeMillis()
+                        focusAt(downX, downY)
+                    }
                     chipHeld = false
                 }
                 MotionEvent.ACTION_CANCEL -> {
@@ -303,8 +309,8 @@ class MainActivity : AppCompatActivity() {
      * same error. Everything below comes from three numbers that do agree: the view size, the
      * driver's preview size, and Camera.getCameraInfo().orientation.
      */
-    private fun focusAt(x: Float, y: Float) {
-        showRing(x, y)
+    private fun focusAt(x: Float, y: Float, showIndicator: Boolean = true) {
+        if (showIndicator) showRing(x, y)
         val texture = textureView() ?: return
         val viewWidth = texture.width.toFloat()
         val viewHeight = texture.height.toFloat()
@@ -361,6 +367,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
+     * Two modes, and a tap always wins while it lasts. Aiming at the frame locks focus to that
+     * spot and nothing interferes; once AF_IDLE_MS passes without a tap, the watchdog takes the
+     * camera back to full-frame continuous focus by clearing the region and re-running. Owns
+     * that loop rather than trusting the library's, which cannot be observed from here.
+     *
+     * Silent by design - the ring only follows a real tap.
+     */
+    private val afWatchdog = object : Runnable {
+        override fun run() {
+            if (resumed && scannerShown() && android.os.SystemClock.uptimeMillis() - lastAimAt >= AF_IDLE_MS) {
+                lastAimAt = android.os.SystemClock.uptimeMillis()
+                releaseFocusAreas()
+                focusAt(tapArea.width / 2f, tapArea.height / 2f, showIndicator = false)
+            }
+            ui.postDelayed(this, AF_TICK_MS)
+        }
+    }
+
+    /**
      * The library hands over Parameters but never the Camera, so a focus run otherwise waits
      * for its AutoFocusManager, which only re-runs every two seconds. These two private hops
      * reach the handle the driver already holds. The library version is pinned in
@@ -381,28 +406,24 @@ class MainActivity : AppCompatActivity() {
             // Deliberately not calling cancelAutoFocus(): Android does not deliver the pending
             // callback when a run is cancelled, and the library re-arms its loop from that
             // callback, so cancelling once would kill continuous focus for the session.
-            camera.autoFocus { _, _ -> releaseFocusAreas() }
+            camera.autoFocus { _, _ -> }
         } catch (error: Exception) {
             // Thrown when the library's own run is still in flight; that run uses the areas just
             // applied, so this costs at most two seconds.
             Log.i("ScanLink", "immediate focus unavailable: ${error.javaClass.simpleName}")
-            releaseFocusAreas()
         }
     }
 
     /**
-     * A narrow focus region stays in the driver's parameters until it is cleared, and every
-     * later automatic run would then focus only inside that box - which reads as "autofocus
-     * stopped working" the moment the phone moves away from where you tapped. Back to
-     * full-frame once this deliberate run is done.
+     * Hands the driver back to full-frame focusing. Only the idle watchdog calls this. Clearing
+     * the region right after a deliberate tap is what made aimed focus snap straight back: the
+     * next automatic run then focused whatever dominated the centre of the frame.
      */
     private fun releaseFocusAreas() {
-        ui.post {
-            scanner.changeCameraParameters { parameters ->
-                parameters.focusAreas = null
-                parameters.meteringAreas = null
-                parameters
-            }
+        scanner.changeCameraParameters { parameters ->
+            parameters.focusAreas = null
+            parameters.meteringAreas = null
+            parameters
         }
     }
 
@@ -551,6 +572,9 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        lastAimAt = android.os.SystemClock.uptimeMillis()
+        ui.removeCallbacks(afWatchdog)
+        ui.postDelayed(afWatchdog, AF_TICK_MS)
         render()
         if (store.paired && sid == null && !connecting) connectAsync()
         if (store.paired) startHeartbeat()
@@ -558,6 +582,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         resumed = false
+        ui.removeCallbacks(afWatchdog)
         scanner.pause()
         stopHeartbeat()
         releaseMulticast()
@@ -761,6 +786,7 @@ class MainActivity : AppCompatActivity() {
         tone?.release()
         tone = null
         ui.removeCallbacks(chipHold)
+        ui.removeCallbacks(afWatchdog)
         stopHeartbeat()
         releaseMulticast()
         super.onDestroy()
