@@ -41,6 +41,7 @@ import com.google.zxing.ResultPoint
 import com.journeyapps.barcodescanner.BarcodeCallback
 import com.journeyapps.barcodescanner.BarcodeResult
 import com.journeyapps.barcodescanner.DecoratedBarcodeView
+import com.journeyapps.barcodescanner.camera.CameraSettings
 import org.json.JSONObject
 import java.net.URLDecoder
 import java.util.concurrent.Executors
@@ -145,6 +146,12 @@ class MainActivity : AppCompatActivity() {
         // SurfaceView composites on its own layer and ignores clipToOutline, so the
         // preview must be a TextureView before it can be clipped to rounded corners.
         scanner.barcodeView.setUseTextureView(true)
+        // Continuous autofocus is what makes a phone scanner feel responsive: the shipped default
+        // is one-shot AUTO re-armed every two seconds, so between those runs the lens simply stops
+        // following the subject. The library picks continuous-picture, then continuous-video, then
+        // falls back to auto when a device supports neither, so this degrades on its own.
+        // Must be set before the camera opens - CameraInstance ignores it afterwards.
+        scanner.cameraSettings = CameraSettings().apply { isContinuousFocusEnabled = true }
         val radius = 8f * resources.displayMetrics.density
         scanner.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
@@ -362,7 +369,7 @@ class MainActivity : AppCompatActivity() {
         // would fire it against the previous parameters, because the library applies what the
         // callback returns only after it returns.
         scanner.changeCameraParameters { parameters ->
-            if (areasApplied) focusNow()
+            if (areasApplied) focusNow(parameters.focusMode)
             parameters
         }
     }
@@ -392,7 +399,13 @@ class MainActivity : AppCompatActivity() {
      * build.gradle.kts; if the shape ever changes this returns quietly and the tap still
      * works, just on the slow path.
      */
-    private fun focusNow() {
+    private fun focusNow(mode: String?) {
+        // Under continuous autofocus the driver is already adjusting, and Camera1 throws if
+        // autoFocus() is called in that mode. Setting the regions above is the whole request.
+        if (mode != null && mode.startsWith("continuous")) {
+            Log.i("ScanLink", "focus regions set for continuous mode")
+            return
+        }
         try {
             val instance = Class.forName("com.journeyapps.barcodescanner.CameraPreview")
                 .getDeclaredField("cameraInstance")
@@ -424,7 +437,7 @@ class MainActivity : AppCompatActivity() {
         Log.i("ScanLink", "focus handed back to automatic")
         releaseFocusAreas()
         scanner.changeCameraParameters { parameters ->
-            focusNow()
+            focusNow(parameters.focusMode)
             parameters
         }
     }
