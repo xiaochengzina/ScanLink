@@ -50,6 +50,7 @@ private const val HOLD_MS = 1000L
 private const val AF_IDLE_MS = 3000L
 private const val AF_TICK_MS = 1000L
 private const val CONFIRM_WINDOW_MS = 700L
+private const val MODEL_EVERY_MS = 200L
 
 class MainActivity : AppCompatActivity() {
     private lateinit var store: PairStore
@@ -511,7 +512,9 @@ class MainActivity : AppCompatActivity() {
         // HybridBinarizer dissolves, and a light-on-dark engraved code that only the reversed
         // polarity reveals. When all four of those passes come up empty, the bundled ML Kit model
         // gets the same frame - it finds codes that no threshold strategy can produce.
-        scanner.setDecoderFactory(RobustDecoderFactory(mode.formats(), MlKitFallback.forFormats(mode.formats())))
+        scanner.setDecoderFactory(
+            RobustDecoderFactory(mode.formats(), MlKitFallback.forFormats(mode.formats()), MODEL_EVERY_MS),
+        )
         // An unbound phone can only pair by scanning the PC's QR code, so 条形码 must not
         // lock the user out of the very code they need. Rather than show a mode that is not
         // the one they picked, the chip waits until there is a pairing to speak of.

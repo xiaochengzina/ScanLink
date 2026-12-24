@@ -111,6 +111,29 @@ class RobustDecoderTest {
     }
 
     @Test
+    fun modelFallbackIsThrottledOnTheLivePath() {
+        // "Nothing in view" is the normal state of an open scanner, and zxing fails on every one of
+        // those frames - unthrottled, the model runs continuously (measured: 10.9% -> 23.9% CPU).
+        val side = 320
+        val random = java.util.Random(11L)
+        val noise = IntArray(side * side) {
+            val v = 40 + random.nextInt(170)
+            -0x1000000 or (v shl 16) or (v shl 8) or v
+        }
+        var calls = 0
+        val fake: (LuminanceSource) -> Result? = {
+            calls += 1
+            Result("from-model", null, null, BarcodeFormat.QR_CODE)
+        }
+        val decoder = RobustDecoderFactory(ScanMode.AUTO.formats(), fake, 60_000L)
+            .createDecoder(mapOf<DecodeHintType, Any>())
+        val source = { RGBLuminanceSource(side, side, noise) }
+        assertEquals("from-model", decoder.decode(source())?.text)
+        assertNull("second frame inside the interval must not reach the model", decoder.decode(source()))
+        assertEquals(1, calls)
+    }
+
+    @Test
     fun modelFallbackRunsOnlyAfterEveryThresholdStrategyFailed() {
         val side = 420
         val content = "SCANLINKTESTSERIAL01"

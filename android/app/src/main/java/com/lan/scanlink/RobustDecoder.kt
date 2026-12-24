@@ -27,8 +27,10 @@ class RobustDecoder(
     reader: Reader,
     private val stretchReader: Reader,
     private val fallback: ((LuminanceSource) -> Result?)? = null,
+    private val fallbackEveryMs: Long = 0L,
 ) : Decoder(reader) {
     private var invertedNext = true
+    private var lastFallback = 0L
 
     override fun decode(source: LuminanceSource): Result? {
         val startInverted = invertedNext
@@ -50,8 +52,17 @@ class RobustDecoder(
             // formats with a single mod-10 digit read phantoms out of texture once they are given it.
             attempt(stretched, stretchReader) { GlobalHistogramBinarizer(it) }?.let { return it }
         }
-        // A model-based decoder sees structures neither thresholding strategy can produce.
-        return fallback?.invoke(primary)
+        // A model-based decoder sees structures neither thresholding strategy can produce. But
+        // "nothing in view" is the normal state of an open scanner, and on those frames zxing
+        // always fails - so an unthrottled fallback runs the model continuously. Measured with a
+        // blank viewfinder: 10.9% -> 23.9% CPU. The interval keeps the model off most idle frames
+        // while two of its reads still land well inside the 700ms confirmation window.
+        if (fallback == null) return null
+        // Monotonic and JVM-testable, unlike SystemClock.uptimeMillis().
+        val now = System.nanoTime()
+        if (now - lastFallback < fallbackEveryMs * 1_000_000L) return null
+        lastFallback = now
+        return fallback.invoke(primary)
     }
 
     /**
@@ -134,6 +145,7 @@ class RobustDecoder(
 class RobustDecoderFactory(
     private val formats: Collection<BarcodeFormat>,
     private val fallback: ((LuminanceSource) -> Result?)? = null,
+    private val fallbackEveryMs: Long = 0L,
 ) : DecoderFactory {
     override fun createDecoder(hints: Map<DecodeHintType, *>): Decoder {
         val merged = HashMap<DecodeHintType, Any>()
@@ -149,6 +161,7 @@ class RobustDecoderFactory(
             readerFor(merged, formats),
             readerFor(HashMap(merged), ScanMode.STRETCHED),
             fallback,
+            fallbackEveryMs,
         )
     }
 
