@@ -48,7 +48,7 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 
 private const val HOLD_MS = 1000L
-private const val AF_IDLE_MS = 10000L
+private const val AF_IDLE_MS = 3000L
 private const val AF_TICK_MS = 1000L
 private const val CONFIRM_WINDOW_MS = 700L
 
