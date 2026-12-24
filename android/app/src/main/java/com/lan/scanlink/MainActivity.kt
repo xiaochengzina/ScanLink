@@ -347,8 +347,15 @@ class MainActivity : AppCompatActivity() {
             val areas = listOf(android.hardware.Camera.Area(area, 1000))
             parameters.focusAreas = areas
             if (parameters.maxNumMeteringAreas > 0) parameters.meteringAreas = areas
-            focusNow()
             Log.i("ScanLink", "tap focus $area buffer=${width}x$height rot=$rotation")
+            parameters
+        }
+        // A second enqueue on the same camera thread, so this runs only after the areas above
+        // have actually been handed to the driver. Calling autoFocus inside the callback would
+        // fire it against the previous parameters, because the library applies the returned
+        // parameters only after the callback returns.
+        scanner.changeCameraParameters { parameters ->
+            focusNow()
             parameters
         }
     }
@@ -359,9 +366,6 @@ class MainActivity : AppCompatActivity() {
      * reach the handle the driver already holds. The library version is pinned in
      * build.gradle.kts; if the shape ever changes this returns quietly and the tap still
      * works, just on the slow path.
-     *
-     * Called from inside changeCameraParameters, i.e. on the library's camera thread, which is
-     * where Camera1 calls belong and what guarantees the areas are already applied.
      */
     private fun focusNow() {
         try {
@@ -374,17 +378,31 @@ class MainActivity : AppCompatActivity() {
                 .invoke(instance) ?: return
             val camera = manager.javaClass.getMethod("getCamera").invoke(manager)
                 as? android.hardware.Camera ?: return
-            // Deliberately not calling cancelAutoFocus(). Android does not deliver the pending
-            // callback when a focus run is cancelled, and the library's AutoFocusManager re-arms
-            // its next run from exactly that callback - so cancelling once killed continuous
-            // autofocus for the rest of the session. If a run is already in flight this throws
-            // and we give up on immediacy: that run, or the next one within two seconds, uses the
-            // areas written just above.
-            camera.autoFocus { _, _ -> }
+            // Deliberately not calling cancelAutoFocus(): Android does not deliver the pending
+            // callback when a run is cancelled, and the library re-arms its loop from that
+            // callback, so cancelling once would kill continuous focus for the session.
+            camera.autoFocus { _, _ -> releaseFocusAreas() }
         } catch (error: Exception) {
-            // Thrown when the library's own run is still in flight; that run picks up the areas
-            // written above, so giving up on immediacy here costs at most two seconds.
+            // Thrown when the library's own run is still in flight; that run uses the areas just
+            // applied, so this costs at most two seconds.
             Log.i("ScanLink", "immediate focus unavailable: ${error.javaClass.simpleName}")
+            releaseFocusAreas()
+        }
+    }
+
+    /**
+     * A narrow focus region stays in the driver's parameters until it is cleared, and every
+     * later automatic run would then focus only inside that box - which reads as "autofocus
+     * stopped working" the moment the phone moves away from where you tapped. Back to
+     * full-frame once this deliberate run is done.
+     */
+    private fun releaseFocusAreas() {
+        ui.post {
+            scanner.changeCameraParameters { parameters ->
+                parameters.focusAreas = null
+                parameters.meteringAreas = null
+                parameters
+            }
         }
     }
 
