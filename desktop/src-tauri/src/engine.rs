@@ -16,6 +16,9 @@ const NONCE_TTL: Duration = Duration::from_secs(60);
 const SESSION_TTL: Duration = Duration::from_secs(12 * 3600);
 const PRESENCE_TTL: Duration = Duration::from_secs(20);
 const MAX_CODE: usize = 4096;
+const MAX_MID: usize = 64;
+const MID_TTL: Duration = Duration::from_secs(120);
+const MID_WINDOW: usize = 128;
 pub const MAX_BODY: u64 = 65_536;
 
 type Callback = dyn Fn(&str, &str, &str) + Send + Sync;
@@ -34,6 +37,7 @@ pub struct Engine {
     nonces: Mutex<HashMap<String, Instant>>,
     sessions: Mutex<HashMap<String, (String, Instant)>>,
     presence: Mutex<HashMap<String, Instant>>,
+    recent: Mutex<Vec<(String, Instant, Value)>>,
     pub last: Mutex<Option<Last>>,
     pub delivery: Mutex<Option<Value>>,
     pub scans: AtomicUsize,
@@ -47,6 +51,7 @@ impl Engine {
             nonces: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
             presence: Mutex::new(HashMap::new()),
+            recent: Mutex::new(Vec::new()),
             last: Mutex::new(None),
             delivery: Mutex::new(None),
             scans: AtomicUsize::new(0),
@@ -160,6 +165,38 @@ impl Engine {
         Some(out)
     }
 
+    /// Delivery is at-least-once: when the PC is merely slow to answer, the phone's read times
+    /// out, it reconnects and sends the same code again. Typing it twice into a WMS form is a
+    /// worse failure than the response the phone missed, so a resend carrying the same `mid`
+    /// gets the original answer back without injecting anything.
+    pub fn scan_idempotent(&self, sid: &str, code: &str, src: &str, mid: &str) -> Option<Value> {
+        let key: String = mid.chars().take(MAX_MID).collect();
+        if !key.is_empty() {
+            if let Some(cached) = self.replay(&key) {
+                let mut out = cached;
+                out["replayed"] = json!(true);
+                return Some(out);
+            }
+        }
+        let mut out = self.scan(sid, code, src)?;
+        if !key.is_empty() {
+            let mut recent = self.recent.lock().unwrap();
+            if recent.len() >= MID_WINDOW {
+                recent.remove(0);
+            }
+            recent.push((key, Instant::now(), out.clone()));
+        }
+        out["replayed"] = json!(false);
+        Some(out)
+    }
+
+    fn replay(&self, mid: &str) -> Option<Value> {
+        let now = Instant::now();
+        let mut recent = self.recent.lock().unwrap();
+        recent.retain(|(_, seen, _)| now.duration_since(*seen) < MID_TTL);
+        recent.iter().find(|(key, _, _)| key == mid).map(|(_, _, reply)| reply.clone())
+    }
+
     pub fn drop_session(&self, sid: &str) {
         self.sessions.lock().unwrap().remove(sid);
     }
@@ -253,7 +290,8 @@ fn handle(eng: &Engine, method: &str, path: &str, sid: &str, body: &Value) -> (u
                 return (400, json!({"ok": false, "error": "bad_code"}));
             }
             let src = body.get("src").and_then(Value::as_str).unwrap_or("camera");
-            match eng.scan(sid, code, src) {
+            let mid = body.get("mid").and_then(Value::as_str).unwrap_or("");
+            match eng.scan_idempotent(sid, code, src, mid) {
                 Some(value) => (200, value),
                 None => (401, json!({"ok": false, "error": "needs_auth"})),
             }
@@ -411,5 +449,31 @@ mod tests {
         engine.sessions.lock().unwrap().insert("s-b".into(), ("dev-b".into(), Instant::now()));
         assert_eq!(engine.forget_device("s-b").as_deref(), Some("dev-b"));
         assert!(!engine.cfg.lock().unwrap().devices.contains_key("dev-b"));
+    }
+
+    #[test]
+    fn a_resend_with_the_same_mid_types_only_once() {
+        let _guard = test_guard().lock().unwrap_or_else(|e| e.into_inner());
+        let engine = seeded();
+        engine.sessions.lock().unwrap().insert("s-a".into(), ("dev-a".into(), Instant::now()));
+
+        let first = engine.scan_idempotent("s-a", "DUP-1", "camera", "mid-1").unwrap();
+        assert_eq!(first["replayed"], json!(false));
+        let typed = engine.scans.load(Ordering::SeqCst);
+
+        let again = engine.scan_idempotent("s-a", "DUP-1", "camera", "mid-1").unwrap();
+        assert_eq!(again["replayed"], json!(true));
+        assert_eq!(again["n"], first["n"], "a replay reports the original count");
+        assert_eq!(engine.scans.load(Ordering::SeqCst), typed, "a resend must not inject again");
+
+        let other = engine.scan_idempotent("s-a", "DUP-2", "camera", "mid-2").unwrap();
+        assert_eq!(other["replayed"], json!(false));
+        assert_eq!(engine.scans.load(Ordering::SeqCst), typed + 1);
+
+        // An older phone sends no mid: it keeps the previous at-least-once behaviour rather
+        // than being silently deduplicated on content.
+        let anonymous = engine.scan_idempotent("s-a", "DUP-3", "camera", "").unwrap();
+        assert_eq!(anonymous["replayed"], json!(false));
+        assert_eq!(engine.scans.load(Ordering::SeqCst), typed + 2);
     }
 }

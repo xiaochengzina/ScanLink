@@ -10,6 +10,8 @@ NONCE_TTL = 60.0
 SESSION_TTL = 12 * 3600.0
 PRESENCE_TTL = 20.0
 MAX_CODE = 4096
+MID_TTL = 120.0
+MID_WINDOW = 128
 
 
 class Engine:
@@ -24,6 +26,7 @@ class Engine:
         self.presence = {}
         self.last = None
         self.scans = 0
+        self._recent = {}
 
     def _prune(self, now):
         for key in [k for k, t in self._nonces.items() if now - t > NONCE_TTL]:
@@ -87,6 +90,27 @@ class Engine:
             self.last = {"code": code, "src": src, "device": device_id, "ts": now}
         self.on_scan(code, src, device_id)
         return {"ok": True, "n": self.scans}
+
+    def scan_idempotent(self, sid, code, src, mid=""):
+        """Delivery is at-least-once: the phone resends when the PC is slow to answer, so a
+        repeat of the same mid must answer from the cache instead of injecting the code twice."""
+        key = (mid or "")[:64]
+        now = time.time()
+        if key:
+            with self._lock:
+                hit = self._recent.get(key)
+                if hit and now - hit[1] < MID_TTL:
+                    return {**hit[0], "replayed": True}
+        result = self.scan(sid, code, src)
+        if result is None:
+            return None
+        if key:
+            with self._lock:
+                if len(self._recent) >= MID_WINDOW:
+                    self._recent.pop(next(iter(self._recent)))
+                self._recent[key] = (dict(result), now)
+        result["replayed"] = False
+        return result
 
     def drop(self, sid):
         with self._lock:
@@ -167,7 +191,8 @@ class _Handler(BaseHTTPRequestHandler):
             if not isinstance(code, str) or not code or len(code) > MAX_CODE:
                 self._send(400, {"ok": False, "error": "bad_code"})
                 return
-            result = self.engine.scan(self._sid(), code, str(body.get("src", "camera"))[:16])
+            result = self.engine.scan_idempotent(
+                self._sid(), code, str(body.get("src", "camera"))[:16], str(body.get("mid", ""))[:64])
             if result is None:
                 self._send(401, {"ok": False, "error": "needs_auth"})
             else:

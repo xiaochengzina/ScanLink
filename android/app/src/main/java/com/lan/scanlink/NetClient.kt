@@ -112,12 +112,13 @@ object NetClient {
     }
 
     /** Non-null route only when the PC accepted the code; "blocked" means the focused
-     * window refused the keystrokes (usually an elevated target). */
-    fun scanRoute(ep: Endpoint, sid: String, code: String, src: String): String? =
-        scan(ep, sid, code, src)?.optString("route", "")?.ifEmpty { null }
+     * window refused the keystrokes (usually an elevated target). `mid` lets the PC recognise
+     * our own retry after a slow reply and answer it without typing the code a second time. */
+    fun scanRoute(ep: Endpoint, sid: String, code: String, src: String, mid: String): String? =
+        scan(ep, sid, code, src, mid)?.optString("route", "")?.ifEmpty { null }
 
-    fun scan(ep: Endpoint, sid: String, code: String, src: String): JSONObject? {
-        val body = JSONObject().put("code", code).put("src", src).toString()
+    fun scan(ep: Endpoint, sid: String, code: String, src: String, mid: String): JSONObject? {
+        val body = JSONObject().put("code", code).put("src", src).put("mid", mid).toString()
         return http(ep, "POST", "/scan", body, sid, 1200)
     }
 

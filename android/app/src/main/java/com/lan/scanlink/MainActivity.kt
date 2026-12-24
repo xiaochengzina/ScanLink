@@ -681,8 +681,12 @@ class MainActivity : AppCompatActivity() {
             val ep = endpoint
             val current = sid
             var route = ""
+            // One identity for the whole attempt, reused by the retry below. A laggy PC answers
+            // after our 1.2s read timeout, we resend, and without this the code lands twice in
+            // the operator's form - which in a WMS means double-counted stock.
+            val mid = NetClient.token(8)
             if (ep != null && current != null) {
-                route = NetClient.scanRoute(ep, current, payload, src) ?: ""
+                route = NetClient.scanRoute(ep, current, payload, src, mid) ?: ""
                 sent = route.isNotEmpty()
             }
             if (!sent) {
@@ -690,7 +694,7 @@ class MainActivity : AppCompatActivity() {
                 if (retry != null) {
                     endpoint = retry.first
                     sid = retry.second
-                    route = NetClient.scanRoute(retry.first, retry.second, payload, src) ?: ""
+                    route = NetClient.scanRoute(retry.first, retry.second, payload, src, mid) ?: ""
                     sent = route.isNotEmpty()
                 }
             }

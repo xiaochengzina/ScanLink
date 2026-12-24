@@ -118,6 +118,18 @@ def run(base, cfg_path, label="impl"):
     check("scan accepted", status == 200 and body.get("n", 0) >= 1, f"http={status} n={body.get('n')}")
     first_n = body.get("n", 0)
 
+    # Delivery is at-least-once: when the PC is slow to answer, the phone times out, reconnects
+    # and resends the same code. Typing it twice into a WMS form is worse than the missed reply.
+    status, again = request(base, "POST", "/scan", {"code": marker, "src": "camera", "mid": "conf-mid-1"}, sid=sid)
+    status, repeat = request(base, "POST", "/scan", {"code": marker, "src": "camera", "mid": "conf-mid-1"}, sid=sid)
+    check("first send is not a replay", status == 200 and again.get("replayed") is False, str(again)[:60])
+    check("resend with the same mid answers from cache", repeat.get("replayed") is True, str(repeat)[:60])
+    check("resend does not inject the code twice", repeat.get("n") == again.get("n"),
+          f"n {again.get('n')} -> {repeat.get('n')}")
+    status, fresh = request(base, "POST", "/scan", {"code": marker + "X", "src": "camera", "mid": "conf-mid-2"}, sid=sid)
+    check("a new mid still injects", fresh.get("replayed") is False and fresh.get("n", 0) > again.get("n", 0),
+          str(fresh)[:60])
+
     status, _ = request(base, "POST", "/scan", {"code": "no-sid"})
     check("unauthenticated scan rejected", status == 401, f"http={status}")
 
