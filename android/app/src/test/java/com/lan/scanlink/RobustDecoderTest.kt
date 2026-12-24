@@ -3,6 +3,7 @@ package com.lan.scanlink
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
+import com.google.zxing.LuminanceSource
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.Result
@@ -72,7 +73,7 @@ class RobustDecoderTest {
     @Test
     fun globalFallbackRescuesALowContrastFrame() {
         val side = 420
-        val content = "MP2MEFDXMPNXB3B20003"
+        val content = "SCANLINKTESTSERIAL01"
         val clean = render(content, BarcodeFormat.QR_CODE, side)
         val degraded = washedOut(clean, side, side, 178, 222, 2)
         // The premise of the change: on this kind of frame the local threshold finds nothing.
@@ -90,13 +91,48 @@ class RobustDecoderTest {
         // Only about 15 grey levels separate bars from spaces: neither threshold strategy on its
         // own recovers it, so the decoder has to stretch the histogram first.
         val side = 420
-        val content = "MP2MEFDXMPNXB3B20003"
+        val content = "SCANLINKTESTSERIAL01"
         val clean = render(content, BarcodeFormat.QR_CODE, side)
         val flat = washedOut(clean, side, side, 195, 210, 0)
         assertNull(hybridOnly(flat, side, side, ScanMode.AUTO.formats().toList()))
         val decoder = RobustDecoderFactory(ScanMode.AUTO.formats()).createDecoder(mapOf<DecodeHintType, Any>())
         val frames = (1..2).map { decoder.decode(RGBLuminanceSource(side, side, flat))?.text }
         assertEquals("flat frame should decode on one of $frames", content, frames.firstOrNull { it != null })
+    }
+
+    @Test
+    fun everyScanModeFormatHasAFallbackDecision() {
+        // Adding a code type to a scan mode without deciding whether the model covers it would
+        // pass silently otherwise: frames would reach the fallback and that type would never be
+        // offered to it.
+        val used = (ScanMode.AUTO.formats() + ScanMode.BARCODE.formats() + ScanMode.QRCODE.formats()).toSet()
+        val decided = MlKitFallback.TO_MLKIT.keys + MlKitFallback.UNSUPPORTED
+        assertTrue("no fallback decision for: ${used - decided}", (used - decided).isEmpty())
+    }
+
+    @Test
+    fun modelFallbackRunsOnlyAfterEveryThresholdStrategyFailed() {
+        val side = 420
+        val content = "SCANLINKTESTSERIAL01"
+        val clean = render(content, BarcodeFormat.QR_CODE, side)
+        var calls = 0
+        val fake: (LuminanceSource) -> Result? = {
+            calls += 1
+            Result("from-model", null, null, BarcodeFormat.QR_CODE)
+        }
+        val decoder = RobustDecoderFactory(ScanMode.AUTO.formats(), fake)
+            .createDecoder(mapOf<DecodeHintType, Any>())
+        // A readable frame must not pay the model's latency.
+        assertEquals(content, decoder.decode(RGBLuminanceSource(side, side, clean))?.text)
+        assertEquals("fallback ran on a frame zxing already decoded", 0, calls)
+        // A frame with no code in it at all is the only thing that hands the plane over.
+        val random = java.util.Random(7L)
+        val noise = IntArray(side * side) {
+            val v = 40 + random.nextInt(170)
+            -0x1000000 or (v shl 16) or (v shl 8) or v
+        }
+        assertEquals("from-model", decoder.decode(RGBLuminanceSource(side, side, noise))?.text)
+        assertTrue("fallback never ran on an undecodable frame", calls > 0)
     }
 
     @Test

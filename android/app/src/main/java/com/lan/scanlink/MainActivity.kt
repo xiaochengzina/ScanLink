@@ -509,8 +509,9 @@ class MainActivity : AppCompatActivity() {
         val mode = effectiveMode()
         // RobustDecoder covers what the library cannot: a washed-out low-contrast label that
         // HybridBinarizer dissolves, and a light-on-dark engraved code that only the reversed
-        // polarity reveals.
-        scanner.setDecoderFactory(RobustDecoderFactory(mode.formats()))
+        // polarity reveals. When all four of those passes come up empty, the bundled ML Kit model
+        // gets the same frame - it finds codes that no threshold strategy can produce.
+        scanner.setDecoderFactory(RobustDecoderFactory(mode.formats(), MlKitFallback.forFormats(mode.formats())))
         // An unbound phone can only pair by scanning the PC's QR code, so 条形码 must not
         // lock the user out of the very code they need. Rather than show a mode that is not
         // the one they picked, the chip waits until there is a pairing to speak of.
@@ -656,6 +657,8 @@ class MainActivity : AppCompatActivity() {
         if (src == "camera") {
             val now = android.os.SystemClock.uptimeMillis()
             if (pendingCode != code || now - pendingAt > CONFIRM_WINDOW_MS) {
+                // Never log the content itself: scanned business data must not reach logcat.
+                Log.i("ScanLink", "camera read awaiting second frame (${code.length} chars)")
                 pendingCode = code
                 pendingAt = now
                 return

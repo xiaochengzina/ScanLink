@@ -23,7 +23,11 @@ import com.journeyapps.barcodescanner.DecoderFactory
  * codes stay reachable. The global pass only runs after the local one failed, and it is the
  * cheaper of the two algorithms.
  */
-class RobustDecoder(reader: Reader, private val stretchReader: Reader) : Decoder(reader) {
+class RobustDecoder(
+    reader: Reader,
+    private val stretchReader: Reader,
+    private val fallback: ((LuminanceSource) -> Result?)? = null,
+) : Decoder(reader) {
     private var invertedNext = true
 
     override fun decode(source: LuminanceSource): Result? {
@@ -40,10 +44,14 @@ class RobustDecoder(reader: Reader, private val stretchReader: Reader) : Decoder
         // Last resort for a print so faint that only a dozen grey levels separate bars from
         // spaces - beyond what either thresholding strategy recovers. The histogram stretch is
         // only attempted when the frame really is that narrow, so an ordinary frame pays nothing.
-        val stretched = stretchContrast(primary) ?: return null
-        // Only the strongly-checked formats: a stretched frame is manufactured contrast, and the
-        // formats with a single mod-10 digit read phantoms out of texture once they are given it.
-        return attempt(stretched, stretchReader) { GlobalHistogramBinarizer(it) }
+        val stretched = stretchContrast(primary)
+        if (stretched != null) {
+            // Only the strongly-checked formats: a stretched frame is manufactured contrast, and the
+            // formats with a single mod-10 digit read phantoms out of texture once they are given it.
+            attempt(stretched, stretchReader) { GlobalHistogramBinarizer(it) }?.let { return it }
+        }
+        // A model-based decoder sees structures neither thresholding strategy can produce.
+        return fallback?.invoke(primary)
     }
 
     /**
@@ -123,13 +131,25 @@ class RobustDecoder(reader: Reader, private val stretchReader: Reader) : Decoder
 }
 
 /** Same format restriction the library's own factory applies, just with the sturdier decoder. */
-class RobustDecoderFactory(private val formats: Collection<BarcodeFormat>) : DecoderFactory {
+class RobustDecoderFactory(
+    private val formats: Collection<BarcodeFormat>,
+    private val fallback: ((LuminanceSource) -> Result?)? = null,
+) : DecoderFactory {
     override fun createDecoder(hints: Map<DecodeHintType, *>): Decoder {
         val merged = HashMap<DecodeHintType, Any>()
         for ((key, value) in hints) {
             if (value != null) merged[key] = value
         }
-        return RobustDecoder(readerFor(merged, formats), readerFor(HashMap(merged), ScanMode.STRETCHED))
+        // The library hands the factory only NEED_RESULT_POINT_CALLBACK, while still images have
+        // always been decoded with TRY_HARDER - so after the two paths were unified onto this
+        // decoder, the live view was still the weaker one on exactly the degraded frames that need
+        // the extra search. Worst case measured on an undecodable 885x895 frame: 10ms -> 13ms.
+        merged[DecodeHintType.TRY_HARDER] = true
+        return RobustDecoder(
+            readerFor(merged, formats),
+            readerFor(HashMap(merged), ScanMode.STRETCHED),
+            fallback,
+        )
     }
 
     private fun readerFor(hints: MutableMap<DecodeHintType, Any>, allowed: Collection<BarcodeFormat>): MultiFormatReader {

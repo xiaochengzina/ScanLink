@@ -195,7 +195,8 @@ object NetClient {
         val pixels = IntArray(scaled.width * scaled.height)
         scaled.getPixels(pixels, 0, scaled.width, 0, 0, scaled.width, scaled.height)
         if (scaled !== bitmap) scaled.recycle()
-        val decoder = RobustDecoderFactory(formats).createDecoder(mapOf(DecodeHintType.TRY_HARDER to true))
+        val decoder = RobustDecoderFactory(formats, MlKitFallback.forFormats(formats))
+            .createDecoder(mapOf(DecodeHintType.TRY_HARDER to true))
         val source = RGBLuminanceSource(scaled.width, scaled.height, pixels)
         decoder.decode(source)?.text?.let { return it }
         // A still gets both polarities outright; the live view only has to alternate because it
