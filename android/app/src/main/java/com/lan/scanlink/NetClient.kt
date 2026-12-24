@@ -186,7 +186,7 @@ object NetClient {
      * live view's decoder: keeping a second, simpler implementation is how the two paths drifted
      * apart, and a label that scanned from the camera refused to scan from a screenshot.
      */
-    fun decodeBitmap(bitmap: Bitmap, formats: Collection<BarcodeFormat>): String? {
+    fun decodeBitmap(bitmap: Bitmap, formats: Collection<BarcodeFormat>): com.google.zxing.Result? {
         val longest = maxOf(bitmap.width, bitmap.height)
         val scaled = if (longest <= 1400) bitmap else {
             val ratio = 1400.0 / longest
@@ -198,10 +198,10 @@ object NetClient {
         val decoder = RobustDecoderFactory(formats, MlKitFallback.forFormats(formats))
             .createDecoder(mapOf(DecodeHintType.TRY_HARDER to true))
         val source = RGBLuminanceSource(scaled.width, scaled.height, pixels)
-        decoder.decode(source)?.text?.let { return it }
+        decoder.decode(source)?.let { return it }
         // A still gets both polarities outright; the live view only has to alternate because it
         // would otherwise double the work on every frame.
-        return decoder.decode(inverted(pixels, scaled.width, scaled.height))?.text
+        return decoder.decode(inverted(pixels, scaled.width, scaled.height))
     }
 
     private fun inverted(pixels: IntArray, width: Int, height: Int): RGBLuminanceSource {

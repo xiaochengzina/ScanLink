@@ -50,6 +50,7 @@ private const val HOLD_MS = 1000L
 private const val AF_IDLE_MS = 3000L
 private const val AF_TICK_MS = 1000L
 private const val CONFIRM_WINDOW_MS = 700L
+private const val MODEL_CONFIRMATIONS = 3
 private const val PAIR_PREFIX = "scanlink://pair?"
 private const val MODEL_EVERY_MS = 200L
 
@@ -84,13 +85,18 @@ class MainActivity : AppCompatActivity() {
     private var downX = 0f
     private var downY = 0f
     private var pendingCode: String? = null
+    private var pendingHits = 0
     private var pendingAt = 0L
     private var rejectedByPc = false
     private var resumed = false
     private var tone: ToneGenerator? = null
 
     private val callback = object : BarcodeCallback {
-        override fun barcodeResult(result: BarcodeResult) = handleCode(result.text, "camera")
+        override fun barcodeResult(result: BarcodeResult) = handleCode(
+            result.text,
+            "camera",
+            result.result?.resultMetadata?.get(com.google.zxing.ResultMetadataType.OTHER) == MlKitFallback.MODEL_TAG,
+        )
         override fun possibleResultPoints(points: MutableList<ResultPoint>) = Unit
     }
 
@@ -112,10 +118,18 @@ class MainActivity : AppCompatActivity() {
                 Log.w("ScanLink", "image read failed: ${error.javaClass.simpleName}")
                 null
             }
-            val code = bitmap?.let { NetClient.decodeBitmap(it, effectiveMode().formats()) }
+            val hit = bitmap?.let { NetClient.decodeBitmap(it, effectiveMode().formats()) }
             bitmap?.recycle()
             ui.post {
-                if (code != null) handleCode(code, "image") else toast(getString(R.string.no_code_in_image))
+                if (hit == null) {
+                    toast(getString(R.string.no_code_in_image))
+                } else {
+                    handleCode(
+                        hit.text,
+                        "image",
+                        hit.resultMetadata?.get(com.google.zxing.ResultMetadataType.OTHER) == MlKitFallback.MODEL_TAG,
+                    )
+                }
             }
         }
     }
@@ -647,7 +661,7 @@ class MainActivity : AppCompatActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
         scanner.onKeyDown(keyCode, event) || super.onKeyDown(keyCode, event)
 
-    private fun handleCode(code: String, src: String) {
+    private fun handleCode(code: String, src: String, fromModel: Boolean = false) {
         // A pairing URL is never business data, so honouring it while credentials are stored is
         // safe - and it is the only way out when the PC has rotated its secret: every other code is
         // refused there, yet the status line invites the user to "scan the pairing code".
@@ -677,11 +691,21 @@ class MainActivity : AppCompatActivity() {
         // two consecutive frames. Typed and picked codes are deliberate, so they skip it.
         if (src == "camera") {
             val now = android.os.SystemClock.uptimeMillis()
+            // A thresholding failure is "no answer"; a model failure can be a confident wrong
+            // answer. So a model-derived read has to agree with itself one extra time.
+            val needed = if (fromModel) MODEL_CONFIRMATIONS else 2
             if (pendingCode != code || now - pendingAt > CONFIRM_WINDOW_MS) {
                 // Never log the content itself: scanned business data must not reach logcat.
-                Log.i("ScanLink", "camera read awaiting second frame (${code.length} chars)")
                 pendingCode = code
+                pendingHits = 1
                 pendingAt = now
+                Log.i("ScanLink", "camera read pending 1/$needed (${code.length} chars)")
+                return
+            }
+            pendingHits++
+            if (pendingHits < needed) {
+                pendingAt = now
+                Log.i("ScanLink", "camera read pending $pendingHits/$needed (${code.length} chars)")
                 return
             }
             if (sending) {
@@ -691,13 +715,14 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             pendingCode = null
+            pendingHits = 0
         } else if (sending) {
             return
         }
-        sendCode(code, src)
+        sendCode(code, src, fromModel)
     }
 
-    private fun sendCode(code: String, src: String) {
+    private fun sendCode(code: String, src: String, fromModel: Boolean = false) {
         if (sending) {
             notify(code, "dup")
             return
@@ -710,7 +735,7 @@ class MainActivity : AppCompatActivity() {
         val (payload, found) = Label.serialOf(code)
         val rows = found ?: emptyList()
         renderFields(rows)
-        showPill(payload, ok = true)
+        showPill(payload, ok = true, model = fromModel)
         executor.execute {
             var sent = false
             val ep = endpoint
@@ -764,6 +789,7 @@ class MainActivity : AppCompatActivity() {
         generation++
         lockedCode = null
         pendingCode = null
+        pendingHits = 0
         pill.visibility = View.GONE
         fieldsScroll.visibility = View.GONE
         fieldsList.removeAllViews()
@@ -813,13 +839,21 @@ class MainActivity : AppCompatActivity() {
         clearBtn.setTextColor(getColor(if (active) R.color.white else R.color.brand))
     }
 
-    private fun showPill(text: String, ok: Boolean) {
+    private fun showPill(text: String, ok: Boolean, model: Boolean = false) {
         pill.text = text
-        pill.setBackgroundResource(if (ok) R.drawable.bg_pill_green else R.drawable.bg_pill_red)
-        if (ok) {
-            pill.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_check_circle, 0, 0, 0)
-        } else {
-            pill.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0)
+        pill.setBackgroundResource(
+            when {
+                !ok -> R.drawable.bg_pill_red
+                model -> R.drawable.bg_pill_amber
+                else -> R.drawable.bg_pill_green
+            },
+        )
+        when {
+            !ok -> pill.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0)
+            // Amber plus an exclamation: the content came from the model, so the operator is the
+            // last check rather than the code itself.
+            model -> pill.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_alert_circle, 0, 0, 0)
+            else -> pill.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_check_circle, 0, 0, 0)
         }
         pill.visibility = View.VISIBLE
         renderClearButton()
@@ -1006,6 +1040,7 @@ class MainActivity : AppCompatActivity() {
                 pairingMode = false
                 lockedCode = null
                 pendingCode = null
+                pendingHits = 0
                 // Without this, a send still in flight re-latches the pill and the dedupe key for
                 // a device that has just unbound itself.
                 generation++

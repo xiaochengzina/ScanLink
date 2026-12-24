@@ -11,6 +11,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.LuminanceSource
 import com.google.zxing.Result
+import com.google.zxing.ResultMetadataType
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -25,6 +26,9 @@ import java.util.concurrent.TimeoutException
  * reads luminance only.
  */
 object MlKitFallback {
+    /** Stamped into Result metadata so the caller can ask for stricter confirmation. */
+    const val MODEL_TAG = "mlkit"
+
     /** android.media.ImageFormat.NV21, spelled out: that framework class is not in the SDK stubs. */
     private const val NV21 = 17
     private const val WAIT_MS = 600L
@@ -97,7 +101,12 @@ object MlKitFallback {
                     barcode.rawBytes,
                     null,
                     FROM_MLKIT[barcode.format] ?: BarcodeFormat.QR_CODE,
-                )
+                ).apply {
+                    // The UI treats a model-derived answer as less trustworthy than a thresholded
+                    // one: it asks for an extra agreeing frame and marks the result. A thresholding
+                    // failure is "no answer"; a model failure can be a confident wrong answer.
+                    putMetadata(ResultMetadataType.OTHER, MODEL_TAG)
+                }
             }
             if (hit != null) {
                 // Timing only, never the content: the model runs on every frame zxing gave up on,

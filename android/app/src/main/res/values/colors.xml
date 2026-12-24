@@ -13,6 +13,8 @@
     <!-- measured from the reference mockup -->
     <color name="panel_dark">#5F5E5A</color>
     <color name="pill_green">#56B55B</color>
+    <!-- model-derived result: same visual weight as pill_green (0.33 vs 0.36 luminance) -->
+    <color name="pill_amber">#D98A12</color>
     <color name="bracket">#D6D5D1</color>
     <color name="ghost_bg">#F7F7F7</color>
     <color name="line">#ECECEC</color>
