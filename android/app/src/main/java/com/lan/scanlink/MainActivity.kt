@@ -50,6 +50,7 @@ private const val HOLD_MS = 1000L
 private const val AF_IDLE_MS = 3000L
 private const val AF_TICK_MS = 1000L
 private const val CONFIRM_WINDOW_MS = 700L
+private const val PAIR_PREFIX = "scanlink://pair?"
 private const val MODEL_EVERY_MS = 200L
 
 class MainActivity : AppCompatActivity() {
@@ -78,6 +79,8 @@ class MainActivity : AppCompatActivity() {
     private var lockedCode: String? = null
     private var chipHeld = false
     private var lastAimAt = 0L
+    /** True only between a tap that locked the focus region and the watchdog handing it back. */
+    private var manualFocus = false
     private var downX = 0f
     private var downY = 0f
     private var pendingCode: String? = null
@@ -174,6 +177,9 @@ class MainActivity : AppCompatActivity() {
                     ui.removeCallbacks(chipHold)
                     if (!chipHeld) {
                         lastAimAt = android.os.SystemClock.uptimeMillis()
+                        manualFocus = true
+                        ui.removeCallbacks(afWatchdog)
+                        ui.postDelayed(afWatchdog, AF_TICK_MS)
                         focusAt(downX, downY)
                     }
                     chipHeld = false
@@ -385,9 +391,13 @@ class MainActivity : AppCompatActivity() {
      */
     private val afWatchdog = object : Runnable {
         override fun run() {
+            if (!manualFocus) return
             if (resumed && scannerShown() && android.os.SystemClock.uptimeMillis() - lastAimAt >= AF_IDLE_MS) {
-                lastAimAt = android.os.SystemClock.uptimeMillis()
+                // Handed back: the driver is on full-frame continuous focus again and there is
+                // nothing left to watch, so the ticker stops rather than poking the camera forever.
+                manualFocus = false
                 handBackToAuto()
+                return
             }
             ui.postDelayed(this, AF_TICK_MS)
         }
@@ -613,9 +623,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
-        lastAimAt = android.os.SystemClock.uptimeMillis()
+        // The camera restarts with the preview, so any focus region from before is gone and there
+        // is nothing for the watchdog to hand back until the next tap.
+        manualFocus = false
         ui.removeCallbacks(afWatchdog)
-        ui.postDelayed(afWatchdog, AF_TICK_MS)
         render()
         if (store.paired && sid == null && !connecting) connectAsync()
         if (store.paired) startHeartbeat()
@@ -637,7 +648,10 @@ class MainActivity : AppCompatActivity() {
         scanner.onKeyDown(keyCode, event) || super.onKeyDown(keyCode, event)
 
     private fun handleCode(code: String, src: String) {
-        if (!store.paired) {
+        // A pairing URL is never business data, so honouring it while credentials are stored is
+        // safe - and it is the only way out when the PC has rotated its secret: every other code is
+        // refused there, yet the status line invites the user to "scan the pairing code".
+        if (code.startsWith(PAIR_PREFIX) && (!store.paired || rejectedByPc)) {
             if (applyPairing(code)) {
                 pairingMode = false
                 toast(getString(R.string.paired_ok))
@@ -648,6 +662,10 @@ class MainActivity : AppCompatActivity() {
             } else {
                 flashPill(getString(R.string.bad_pair_code), ok = false)
             }
+            return
+        }
+        if (!store.paired) {
+            flashPill(getString(R.string.bad_pair_code), ok = false)
             return
         }
         if (code == lockedCode) {
