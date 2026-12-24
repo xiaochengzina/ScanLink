@@ -41,7 +41,6 @@ import com.google.zxing.ResultPoint
 import com.journeyapps.barcodescanner.BarcodeCallback
 import com.journeyapps.barcodescanner.BarcodeResult
 import com.journeyapps.barcodescanner.DecoratedBarcodeView
-import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import org.json.JSONObject
 import java.net.URLDecoder
 import java.util.concurrent.Executors
@@ -49,7 +48,6 @@ import java.util.concurrent.Executors
 private const val HOLD_MS = 1000L
 private const val AF_IDLE_MS = 3000L
 private const val AF_TICK_MS = 1000L
-private const val MIXED_POLARITY = 2
 private const val CONFIRM_WINDOW_MS = 700L
 
 class MainActivity : AppCompatActivity() {
@@ -496,10 +494,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyScanMode() {
         val mode = effectiveMode()
-        // scanType 2 = MixedDecoder. With the default 0 the driver only ever sees the normal
-        // polarity, so a light-on-dark code - laser-etched on a power brick, engraved on metal -
-        // is simply never decoded no matter how steady you hold it.
-        scanner.setDecoderFactory(DefaultDecoderFactory(mode.formats(), null, null, MIXED_POLARITY))
+        // RobustDecoder covers what the library cannot: a washed-out low-contrast label that
+        // HybridBinarizer dissolves, and a light-on-dark engraved code that only the reversed
+        // polarity reveals.
+        scanner.setDecoderFactory(RobustDecoderFactory(mode.formats()))
         // An unbound phone can only pair by scanning the PC's QR code, so 条形码 must not
         // lock the user out of the very code they need. Rather than show a mode that is not
         // the one they picked, the chip waits until there is a pairing to speak of.
