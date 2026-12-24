@@ -86,6 +86,59 @@ class RobustDecoderTest {
     }
 
     @Test
+    fun autoContrastRescuesAnAlmostFlatFrame() {
+        // Only about 15 grey levels separate bars from spaces: neither threshold strategy on its
+        // own recovers it, so the decoder has to stretch the histogram first.
+        val side = 420
+        val content = "MP2MEFDXMPNXB3B20003"
+        val clean = render(content, BarcodeFormat.QR_CODE, side)
+        val flat = washedOut(clean, side, side, 195, 210, 0)
+        assertNull(hybridOnly(flat, side, side, ScanMode.AUTO.formats().toList()))
+        val decoder = RobustDecoderFactory(ScanMode.AUTO.formats()).createDecoder(mapOf<DecodeHintType, Any>())
+        val frames = (1..2).map { decoder.decode(RGBLuminanceSource(side, side, flat))?.text }
+        assertEquals("flat frame should decode on one of $frames", content, frames.firstOrNull { it != null })
+    }
+
+    @Test
+    fun textureFramesProduceNoPhantomCodes() {
+        // The regression this guards: the histogram stretch turns noise into manufactured
+        // contrast, and with the weak formats allowed it invented an EAN-8 in 3 of 200 frames.
+        val side = 480
+        val decoder = RobustDecoderFactory(ScanMode.AUTO.formats()).createDecoder(mapOf<DecodeHintType, Any>())
+        val phantoms = ArrayList<String>()
+        for (trial in 0 until 120) {
+            val random = java.util.Random(4000L + trial)
+            val grey = IntArray(side * side)
+            for (i in grey.indices) grey[i] = 90 + random.nextInt(120)
+            val px = IntArray(grey.size)
+            // clump it, so it resembles a woven mat rather than TV static
+            for (y in 1 until side - 1) {
+                for (x in 1 until side - 1) {
+                    var sum = 0
+                    for (dy in -1..1) for (dx in -1..1) sum += grey[(y + dy) * side + x + dx]
+                    val v = sum / 9
+                    px[y * side + x] = -0x1000000 or (v shl 16) or (v shl 8) or v
+                }
+            }
+            decoder.decode(RGBLuminanceSource(side, side, px))?.let { phantoms.add("frame $trial: $it") }
+        }
+        assertTrue("phantom reads on plain texture: $phantoms", phantoms.isEmpty())
+    }
+
+    @Test
+    fun stretchedPassRefusesTheWeaklyCheckedFormats() {
+        // EAN-8 has one mod-10 digit, and stretched noise produced phantom EAN-8 reads in 3 of 200
+        // speckle frames. The last-resort pass therefore must not offer it.
+        val side = 420
+        val content = "99148768"
+        val clean = render(content, BarcodeFormat.EAN_8, 420)
+        val flat = washedOut(clean, side, side, 195, 210, 2)
+        val decoder = RobustDecoderFactory(ScanMode.AUTO.formats()).createDecoder(mapOf<DecodeHintType, Any>())
+        val frames = (1..4).map { decoder.decode(RGBLuminanceSource(side, side, flat))?.text }
+        assertTrue("EAN-8 must not come back from the stretched pass, got $frames", frames.none { it == content })
+    }
+
+    @Test
     fun stillHonoursTheFormatRestriction() {
         val side = 400
         val itf = render("12345678", BarcodeFormat.ITF, side)

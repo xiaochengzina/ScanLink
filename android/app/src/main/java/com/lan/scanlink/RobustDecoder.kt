@@ -23,7 +23,7 @@ import com.journeyapps.barcodescanner.DecoderFactory
  * codes stay reachable. The global pass only runs after the local one failed, and it is the
  * cheaper of the two algorithms.
  */
-class RobustDecoder(reader: Reader) : Decoder(reader) {
+class RobustDecoder(reader: Reader, private val stretchReader: Reader) : Decoder(reader) {
     private var invertedNext = true
 
     override fun decode(source: LuminanceSource): Result? {
@@ -36,7 +36,64 @@ class RobustDecoder(reader: Reader) : Decoder(reader) {
         // other frame. The opposite polarity only gets the cheap global attempt.
         attempt(primary) { HybridBinarizer(it) }?.let { return it }
         attempt(primary) { GlobalHistogramBinarizer(it) }?.let { return it }
-        return attempt(other) { GlobalHistogramBinarizer(it) }
+        attempt(other) { GlobalHistogramBinarizer(it) }?.let { return it }
+        // Last resort for a print so faint that only a dozen grey levels separate bars from
+        // spaces - beyond what either thresholding strategy recovers. The histogram stretch is
+        // only attempted when the frame really is that narrow, so an ordinary frame pays nothing.
+        val stretched = stretchContrast(primary) ?: return null
+        // Only the strongly-checked formats: a stretched frame is manufactured contrast, and the
+        // formats with a single mod-10 digit read phantoms out of texture once they are given it.
+        return attempt(stretched, stretchReader) { GlobalHistogramBinarizer(it) }
+    }
+
+    /**
+     * Maps the 5th-to-95th percentile band onto full range. Returns null when the frame already
+     * has a usable range (nothing to gain) or is so flat that stretching would only amplify
+     * noise.
+     */
+    private fun stretchContrast(source: LuminanceSource): LuminanceSource? {
+        val matrix = try {
+            source.matrix
+        } catch (error: Exception) {
+            return null
+        }
+        val width = source.width
+        val height = source.height
+        val histogram = IntArray(256)
+        for (value in matrix) histogram[value.toInt() and 0xFF]++
+        val share = matrix.size / 20
+        var low = 0
+        var acc = 0
+        while (low < 255 && acc < share) {
+            acc += histogram[low]
+            low++
+        }
+        var high = 255
+        acc = 0
+        while (high > low && acc < share) {
+            acc += histogram[high]
+            high--
+        }
+        val span = high - low
+        if (span >= 96 || span < 6) return null
+        val out = ByteArray(matrix.size)
+        for (i in matrix.indices) {
+            val v = matrix[i].toInt() and 0xFF
+            val scaled = ((v - low) * 255 / span).coerceIn(0, 255)
+            out[i] = scaled.toByte()
+        }
+        return object : LuminanceSource(width, height) {
+            override fun getRow(row: Int, pixels: ByteArray?): ByteArray {
+                val start = row * width
+                val slice = out.copyOfRange(start, start + width)
+                return if (pixels == null || pixels.size < width) slice else {
+                    System.arraycopy(slice, 0, pixels, 0, width)
+                    pixels
+                }
+            }
+
+            override fun getMatrix() = out.copyOf()
+        }
     }
 
     private fun flip(source: LuminanceSource, inverted: Boolean): LuminanceSource = try {
@@ -45,11 +102,18 @@ class RobustDecoder(reader: Reader) : Decoder(reader) {
         source
     }
 
-    private fun attempt(source: LuminanceSource, binarizer: (LuminanceSource) -> com.google.zxing.Binarizer): Result? =
-        attempt(BinaryBitmap(binarizer(source)))
+    private fun attempt(
+        source: LuminanceSource,
+        binarizer: (LuminanceSource) -> com.google.zxing.Binarizer,
+    ): Result? = attempt(BinaryBitmap(binarizer(source)), reader)
 
-    private fun attempt(bitmap: BinaryBitmap): Result? = try {
-        val handle = reader
+    private fun attempt(
+        source: LuminanceSource,
+        handle: Reader,
+        binarizer: (LuminanceSource) -> com.google.zxing.Binarizer,
+    ): Result? = attempt(BinaryBitmap(binarizer(source)), handle)
+
+    private fun attempt(bitmap: BinaryBitmap, handle: Reader = reader): Result? = try {
         // decodeWithState is the only form that honours the hints set on MultiFormatReader;
         // the plain decode() path silently ignores POSSIBLE_FORMATS.
         if (handle is MultiFormatReader) handle.decodeWithState(bitmap) else handle.decode(bitmap)
@@ -61,13 +125,17 @@ class RobustDecoder(reader: Reader) : Decoder(reader) {
 /** Same format restriction the library's own factory applies, just with the sturdier decoder. */
 class RobustDecoderFactory(private val formats: Collection<BarcodeFormat>) : DecoderFactory {
     override fun createDecoder(hints: Map<DecodeHintType, *>): Decoder {
-        val reader = MultiFormatReader()
         val merged = HashMap<DecodeHintType, Any>()
         for ((key, value) in hints) {
             if (value != null) merged[key] = value
         }
-        merged[DecodeHintType.POSSIBLE_FORMATS] = formats
-        reader.setHints(merged)
-        return RobustDecoder(reader)
+        return RobustDecoder(readerFor(merged, formats), readerFor(HashMap(merged), ScanMode.STRETCHED))
+    }
+
+    private fun readerFor(hints: MutableMap<DecodeHintType, Any>, allowed: Collection<BarcodeFormat>): MultiFormatReader {
+        hints[DecodeHintType.POSSIBLE_FORMATS] = allowed
+        val reader = MultiFormatReader()
+        reader.setHints(hints)
+        return reader
     }
 }

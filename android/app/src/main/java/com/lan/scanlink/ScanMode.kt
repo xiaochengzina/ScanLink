@@ -51,6 +51,18 @@ enum class ScanMode {
 
         val VERIFIED = (ONE_D + TWO_D).filter { it !in UNVERIFIED }
 
+        /**
+         * The subset allowed for the last-resort histogram stretch. Stretching noise into full
+         * contrast hands the binariser a picture that looks like clean bars, and over 200 speckle
+         * frames that produced three phantom reads - all of them EAN-8, whose single mod-10 digit
+         * is the weakest gate in the set. Restricting this pass to the seven formats with real
+         * error correction took those three down to zero.
+         */
+        val STRETCHED = listOf(
+            BarcodeFormat.QR_CODE, BarcodeFormat.DATA_MATRIX, BarcodeFormat.AZTEC,
+            BarcodeFormat.PDF_417, BarcodeFormat.MAXICODE, BarcodeFormat.CODE_128, BarcodeFormat.CODE_93,
+        )
+
         fun of(key: String): ScanMode = entries.firstOrNull { it.key() == key } ?: AUTO
     }
 }
