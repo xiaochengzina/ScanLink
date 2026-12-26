@@ -24,11 +24,11 @@ pub struct Rule {
 /// 顺序决定界面列表的样子和先试谁。来酷那条钉 20 位、乐享那条取 8 位,来酷必须在前,
 /// 否则 20 位先来酷的码会被乐享的 8 位闸截成前 8 位。
 pub static RULES: &[Rule] = &[
-    // 联想来酷C壳 二维码 解析:来酷标签的服务链接,s= 后面固定 20 位就是序列号(他确认长度固定)。
+    // 联想来酷C壳 乐享服务 二维码 解析:来酷标签的服务链接,s= 后面固定 20 位就是序列号(他确认长度固定)。
     // 钉死 20 位,好跟那条 8 位的乐享服务规则互不抢;域名闸只要求出现 lenovo 字母、不分大小写。
     // 必须排在那条 8 位的乐享服务规则之前 —— 否则 20 位会被它的 8 位闸截成前 8 位。
     Rule {
-        name: "联想来酷C壳 二维码 解析",
+        name: "联想来酷C壳 乐享服务 二维码 解析",
         pattern: r"(?i)^.*lenovo.*s=([A-Za-z0-9]{20}).*$",
         replacement: "$1",
     },
@@ -296,7 +296,7 @@ mod tests {
         // 来酷:20 位整段取出
         let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=870041049BLDX5CR0433");
         assert_eq!(out, "870041049BLDX5CR0433");
-        assert_eq!(hit, Some("联想来酷C壳 二维码 解析"));
+        assert_eq!(hit, Some("联想来酷C壳 乐享服务 二维码 解析"));
 
         // 乐享那种 8 位 + 下划线尾巴:来酷的 20 位闸不接,落给乐享规则
         let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=AB12CD34_K9J8H7G6F5");
@@ -311,7 +311,7 @@ mod tests {
         // 头尾空格也收(上一笔 trim 的行为,顺带钉住)
         let (out, hit) = run(RULES, " http://wx.lenovo.cn/s=870041049BLDX5CR0433 ");
         assert_eq!(out, "870041049BLDX5CR0433");
-        assert_eq!(hit, Some("联想来酷C壳 二维码 解析"));
+        assert_eq!(hit, Some("联想来酷C壳 乐享服务 二维码 解析"));
     }
 
     /// 使用方给的第三条规则:小写/数字前缀后面那 8 位大写开头的段是序列号。
