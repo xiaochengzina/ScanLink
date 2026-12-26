@@ -198,13 +198,13 @@ fn show_main_window(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, WINDOW, tauri::WebviewUrl::App("index.html".into()))
         .title("ScanLink")
-        .inner_size(720.0, 950.0)
+        .inner_size(720.0, 975.0)
         // Default equals the smallest size that fits without scrolling; the window
-        // stays resizable so it can only be made larger. 950 is measured on the live
-        // window with two paired devices, the rule table open with four rules and both
-        // parse switches shown: content is 943px. Collapse the rule table to get back
-        // to about 910.
-        .min_inner_size(720.0, 950.0)
+        // stays resizable so it can only be made larger. 975 is measured on the live
+        // window with two paired devices, the rule table open with five rules and both
+        // parse switches shown: content is 971px. Collapse the rule table to get back
+        // to about 840.
+        .min_inner_size(720.0, 975.0)
         .resizable(true)
         .center()
         .visible(true)

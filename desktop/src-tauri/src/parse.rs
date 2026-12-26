@@ -53,6 +53,13 @@ pub static RULES: &[Rule] = &[Rule {
         pattern: r"(?i)^.*asus.*/([A-Za-z0-9]+)\.?$",
         replacement: "$1",
     },
+    // 机械革命D壳 二维码 解析:同方二维码服务链接(default.aspx?qr=…)的 qr 参数就是序列号。
+    // 域名闸只要求出现 tongfang 字母、不分大小写;参数值不限长度,qr= 后面是什么就取什么。
+    Rule {
+        name: "机械革命D壳 二维码 解析",
+        pattern: r"(?i)^.*tongfang.*[?&]qr=([A-Za-z0-9]+).*$",
+        replacement: "$1",
+    },
 ];
 
 pub struct Compiled {
@@ -310,6 +317,34 @@ mod tests {
         // 路径空不命中,原样打出
         let (out, hit) = run(RULES, "https://qs.asus.com/");
         assert_eq!(out, "https://qs.asus.com/");
+        assert_eq!(hit, None);
+    }
+
+    /// 使用方给的第五条规则:同方二维码服务链接里 qr= 后面那段就是序列号。
+    #[test]
+    fn the_mechrevo_rule_takes_the_qr_parameter() {
+        let (out, hit) = run(RULES, "http://qr.i-tongfang.com:8080/default.aspx?qr=1122334ABCD5566778");
+        assert_eq!(out, "1122334ABCD5566778");
+        assert_eq!(hit, Some("机械革命D壳 二维码 解析"));
+
+        // 域名里没有 tongfang 不命中,原样打出
+        let (out, hit) = run(RULES, "http://example.com:8080/default.aspx?qr=1122334ABCD5566778");
+        assert_eq!(out, "http://example.com:8080/default.aspx?qr=1122334ABCD5566778");
+        assert_eq!(hit, None);
+
+        // 参数名不是 qr 不命中,原样打出
+        let (out, hit) = run(RULES, "http://qr.i-tongfang.com:8080/default.aspx?sn=1122334ABCD5566778");
+        assert_eq!(out, "http://qr.i-tongfang.com:8080/default.aspx?sn=1122334ABCD5566778");
+        assert_eq!(hit, None);
+
+        // 大小写不影响判定
+        let (out, hit) = run(RULES, "HTTP://QR.I-TONGFANG.COM:8080/DEFAULT.ASPX?QR=1122334ABCD5566778");
+        assert_eq!(out, "1122334ABCD5566778");
+        assert_eq!(hit, Some("机械革命D壳 二维码 解析"));
+
+        // qr= 后面没有内容不命中,原样打出
+        let (out, hit) = run(RULES, "http://qr.i-tongfang.com:8080/default.aspx?qr=");
+        assert_eq!(out, "http://qr.i-tongfang.com:8080/default.aspx?qr=");
         assert_eq!(hit, None);
     }
 
