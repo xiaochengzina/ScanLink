@@ -196,6 +196,12 @@ button.unpair.yes { background: var(--bad); border-color: var(--bad); color: #ff
 .opts:has(.opt.wide) { justify-content: space-between; }
 .opt { display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .opt.wide { flex: 1 1 260px; justify-content: space-between; gap: 14px; }
+
+/* 设置页:三个开关一行一个,开关推到右边缘;白名单自占一行 */
+#page-settings .opts { flex-direction: column; align-items: stretch; justify-content: flex-start; }
+#page-settings .opt { justify-content: space-between; gap: 14px; }
+/* column 方向里 flex-basis 会变成高度,白名单那行必须收回 none */
+#page-settings .opt.wide { flex: none; }
 .opt input[type="text"] {
   flex: 1 1 140px;
   min-width: 120px;
