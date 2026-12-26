@@ -30,9 +30,10 @@ pub static RULES: &[Rule] = &[Rule {
 },
     // 联想笔记本标签上的服务链接:官方说 S/N 主机编号以 PF/R3/R0/S1 等开头、共 8 位,
     // 所以取 s= 后面那 8 位;下划线后面的 10 位不是序列号,不取。
+    // 域名判定只要求出现 lenovo 字母、不分大小写;序列号那 8 位仍大小写敏感。
     Rule {
         name: "联想乐享服务二维码解析",
-        pattern: r"^.*s=([A-Z0-9]{8}).*$",
+        pattern: r"^.*(?i:lenovo).*s=([A-Z0-9]{8}).*$",
         replacement: "$1",
     },
 ];
@@ -214,6 +215,16 @@ mod tests {
         let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=PF4JHL");
         assert_eq!(out, "http://wx.lenovo.cn/s=PF4JHL");
         assert_eq!(hit, None);
+
+        // 形状全对但域名里没有 lenovo:不命中 —— 域名判定就是这道闸
+        let (out, hit) = run(RULES, "https://example.com/s=PF4JHL27_1YGJ9UM9LS");
+        assert_eq!(out, "https://example.com/s=PF4JHL27_1YGJ9UM9LS");
+        assert_eq!(hit, None);
+
+        // 域名大小写不影响判定;序列号那 8 位才大小写敏感
+        let (out, hit) = run(RULES, "HTTP://WX.LENOVO.CN/s=PF4JHL27_1YGJ9UM9LS");
+        assert_eq!(out, "PF4JHL27");
+        assert_eq!(hit, Some("联想乐享服务二维码解析"));
 
         // 两条规则互不抢:惠普那条要逗号,联想这条要 s=
         let (out, hit) = run(RULES, "5CD5446QF2,BM7T0PA#AB2,16-am0000TX");
