@@ -31,7 +31,7 @@ pub static RULES: &[Rule] = &[Rule {
     // 联想笔记本标签上的服务链接:官方说 S/N 主机编号以 PF/R3/R0/S1 等开头、共 8 位,
     // 所以取 s= 后面那 8 位;下划线后面的 10 位不是序列号,不取。
     Rule {
-        name: "联想（Lenovo）序列号解析",
+        name: "联想乐享服务二维码解析",
         pattern: r"^.*s=([A-Z0-9]{8}).*$",
         replacement: "$1",
     },
@@ -203,7 +203,7 @@ mod tests {
     fn the_lenovo_rule_takes_the_eight_char_serial_after_s() {
         let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=PF4JHL27_1YGJ9UM9LS");
         assert_eq!(out, "PF4JHL27");
-        assert_eq!(hit, Some("联想（Lenovo）序列号解析"));
+        assert_eq!(hit, Some("联想乐享服务二维码解析"));
 
         // 没有 s= 的普通 URL 不命中
         let (out, hit) = run(RULES, "https://example.com/page?a=1");
