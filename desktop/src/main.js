@@ -72,15 +72,21 @@ function renderLast(last, delivery) {
 function renderParse(st) {
   if (document.activeElement !== $("f-parse")) $("f-parse").checked = !!st.parse_enabled;
   const rules = st.parse_rules || [];
+  const state = st.parse_rule_state || {};
   $("rule-count").textContent = rules.length;
   $("rule-list").innerHTML = rules.length
     ? rules
-        .map(
-          (r) =>
-            `<li><b>${esc(r.name)}</b><br><code>${esc(r.pattern)}</code> → <code>${esc(
-              r.replacement
-            )}</code></li>`
-        )
+        .map((r) => {
+          // 缺省视为开:规则名没进过配置时就是开着的
+          const on = state[r.name] !== false;
+          return (
+            `<li><span class="r-name">${esc(r.name)}</span>`
+            + `<span class="r-pat"><code>${esc(r.pattern)}</code> → <code>${esc(r.replacement)}</code></span>`
+            + `<span class="sw mini"><input type="checkbox" data-rule="${esc(r.name)}"${
+              on ? " checked" : ""
+            } /><i></i></span></li>`
+          );
+        })
         .join("")
     : '<li class="none">还没有内置规则</li>';
 }
@@ -122,9 +128,14 @@ async function pushFlags() {
   refresh();
 }
 
+/// 主开关和每条规则的小开关一次全送:服务端只认规则表里存在的名字。
 async function pushParse() {
   if (!invoke) return;
-  await invoke("set_parse", { enabled: $("f-parse").checked });
+  const rules = [...document.querySelectorAll("#rule-list input[data-rule]")].map((el) => ({
+    name: el.dataset.rule,
+    enabled: el.checked,
+  }));
+  await invoke("set_parse", { enabled: $("f-parse").checked, rules });
   refresh();
 }
 
@@ -170,6 +181,9 @@ function bind() {
   $("f-typing").addEventListener("change", pushFlags);
   $("f-enter").addEventListener("change", pushFlags);
   $("f-parse").addEventListener("change", pushParse);
+  $("rule-list").addEventListener("change", (event) => {
+    if (event.target.closest("input[data-rule]")) pushParse();
+  });
   $("p-code").addEventListener("input", preview);
   $("f-autostart").addEventListener("change", toggleAutostart);
   $("f-wl").addEventListener("change", saveWhitelist);

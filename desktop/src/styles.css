@@ -257,8 +257,16 @@ button.unpair.yes { background: var(--bad); border-color: var(--bad); color: #ff
 }
 .rules { margin-top: 12px; font-size: 12.5px; color: var(--muted); }
 .rules summary { cursor: pointer; }
-.rules ul { margin: 8px 0 0; padding-left: 18px; }
-.rules li { margin-bottom: 5px; word-break: break-all; }
-.rules li.none { list-style: none; }
+.rules ul { margin: 8px 0 0; padding-left: 0; list-style: none; }
+.rules li { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.rules li.none { display: block; }
+.rules .r-name { font-weight: 600; color: var(--ink); }
+.rules .r-pat { flex: 1; min-width: 0; word-break: break-all; }
+.rules li .sw { margin-left: auto; flex: none; }
 .rules code { font-family: ui-monospace, Consolas, monospace; }
+/* 规则行比投递区紧,开关收一档:32x18 轨道、14px 滑块,行程 14px */
+.sw.mini { width: 32px; height: 18px; }
+.sw.mini i { width: 32px; height: 18px; }
+.sw.mini i::after { top: 2px; left: 2px; width: 14px; height: 14px; }
+.sw.mini input:checked + i::after { transform: translateX(14px); }
 

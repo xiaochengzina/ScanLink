@@ -45,15 +45,17 @@ static COMPILED: LazyLock<Vec<Compiled>> = LazyLock::new(|| compile(RULES));
 
 /// 按顺序试每条规则,第一条命中就停。命中却产出空串时退回原文 —— 空串打进窗口
 /// 等于"扫了没反应",和 label.rs 里空序列号退回原码是同一条理由。
-pub fn apply(text: &str) -> (Cow<'_, str>, Option<&'static str>) {
-    apply_with(&COMPILED, text)
+/// `enabled` 是每条规则自己的小开关;主开关在调用方那边把关,这里只认规则级的。
+pub fn apply<'a>(text: &'a str, enabled: &dyn Fn(&str) -> bool) -> (Cow<'a, str>, Option<&'static str>) {
+    apply_with(&COMPILED, text, enabled)
 }
 
 fn apply_with<'a>(
     compiled: &[Compiled],
     text: &'a str,
+    enabled: &dyn Fn(&str) -> bool,
 ) -> (Cow<'a, str>, Option<&'static str>) {
-    for entry in compiled {
+    for entry in compiled.iter().filter(|entry| enabled(entry.name)) {
         let replaced = entry.re.replace(text, entry.replacement);
         // 没命中,和命中了但结果一样,对使用方是同一件事:内容没被改写。
         if replaced.as_ref() == text {
@@ -79,9 +81,13 @@ pub fn listed() -> Vec<(&'static str, &'static str, &'static str)> {
 mod tests {
     use super::*;
 
+    fn all_on(_: &str) -> bool {
+        true
+    }
+
     fn run(rules: &[Rule], text: &str) -> (String, Option<&'static str>) {
         let compiled = compile(rules);
-        let (out, hit) = apply_with(&compiled, text);
+        let (out, hit) = apply_with(&compiled, text, &all_on);
         (out.into_owned(), hit)
     }
 
@@ -143,9 +149,20 @@ mod tests {
         let rules = [rule("坏的", r"(unclosed", ""), rule("好的", "^A$", "B")];
         let compiled = compile(&rules);
         assert_eq!(compiled.len(), 1, "only the compilable rule survives");
-        let (out, hit) = apply_with(&compiled, "A");
+        let (out, hit) = apply_with(&compiled, "A", &all_on);
         assert_eq!(out, "B");
         assert_eq!(hit, Some("好的"));
+    }
+
+    /// 每条规则自己的小开关:停用的那条不参与,下一条照常顶上。
+    #[test]
+    fn a_disabled_rule_is_skipped_and_the_next_one_runs() {
+        let rules = [rule("停用的", ".*", "X"), rule("启用的", "^A", "B")];
+        let compiled = compile(&rules);
+        let on = |name: &str| name == "启用的";
+        let (out, hit) = apply_with(&compiled, "A", &on);
+        assert_eq!(out, "B");
+        assert_eq!(hit, Some("启用的"));
     }
 
     #[test]

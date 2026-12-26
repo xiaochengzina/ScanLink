@@ -23,6 +23,9 @@ pub struct Config {
     /// 字符解析的总开关。规则本身写死在 parse.rs,这里只存开关,老配置文件缺这一项也能读。
     #[serde(default)]
     pub parse_enabled: bool,
+    /// 每条规则自己的小开关,按规则名存。缺省视为开;名字对不上的条目忽略。
+    #[serde(default)]
+    pub parse_rule_state: BTreeMap<String, bool>,
 }
 
 fn env_first(keys: &[&str], fallback: &str) -> PathBuf {
@@ -59,6 +62,7 @@ pub fn defaults() -> Config {
         enter_suffix: false,
         focus_whitelist: Vec::new(),
         parse_enabled: false,
+        parse_rule_state: BTreeMap::new(),
     }
 }
 
