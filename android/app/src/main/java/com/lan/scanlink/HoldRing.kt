@@ -12,9 +12,9 @@ import android.view.View
 /**
  * The hold-progress ring drawn around the viewfinder while the gun trigger is being pulled.
  *
- * A faint gray track marks the full lap; the brand-orange stroke traces that lap as the press
- * advances and retreats along the same path when the press is abandoned. The geometry mirrors the
- * viewfinder panel (20dp corners) so the ring reads as the panel's own border lighting up.
+ * A faint gray track marks the full lap; the brand-orange stroke draws itself along that lap,
+ * starting at the middle of the top edge and running clockwise, so it reads as the panel's own
+ * border being traced. The geometry mirrors the viewfinder panel (20dp corners).
  */
 class HoldRing @JvmOverloads constructor(
     context: Context,
@@ -22,7 +22,7 @@ class HoldRing @JvmOverloads constructor(
     defStyleAttr: Int = 0,
 ) : View(context, attrs, defStyleAttr) {
 
-    /** 0..1 — how far the orange stroke has traced the lap. */
+    /** 0..1 — how far the orange stroke has drawn the lap. */
     var progress: Float = 0f
         set(value) {
             field = value.coerceIn(0f, 1f)
@@ -30,19 +30,21 @@ class HoldRing @JvmOverloads constructor(
         }
 
     private val density = resources.displayMetrics.density
-    private val strokePx = 3f * density
+    // Wide enough to fill the dark margin between the panel edge and the camera preview (12dp).
+    private val strokePx = 12f * density
     private val cornerPx = 20f * density
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
         strokeWidth = strokePx
         color = context.getColor(R.color.gray)
-        alpha = 90
+        alpha = 70
     }
     private val tracePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
+        // Butt cap keeps the leading edge a clean cut, the look of an outline being drawn.
+        strokeCap = Paint.Cap.BUTT
+        strokeJoin = Paint.Join.ROUND
         strokeWidth = strokePx
         color = context.getColor(R.color.brand)
     }
@@ -53,18 +55,50 @@ class HoldRing @JvmOverloads constructor(
     private var lapLength = 0f
 
     override fun onDraw(canvas: Canvas) {
-        // Inset by half the stroke so the ring is not clipped by the view's own bounds.
-        val inset = strokePx / 2f + density
-        val rect = RectF(inset, inset, width - inset, height - inset)
-        path.reset()
-        path.addRoundRect(rect, (cornerPx - inset).coerceAtLeast(0f), (cornerPx - inset).coerceAtLeast(0f), Path.Direction.CW)
+        if (width <= 0 || height <= 0) return
+        // Centre the wide stroke on the margin: half the stroke reaches the panel edge, the other
+        // half reaches the preview, so the band fills the dark border exactly.
+        val inset = strokePx / 2f
+        val left = inset
+        val top = inset
+        val right = width - inset
+        val bottom = height - inset
+        val rad = (cornerPx - inset).coerceAtLeast(0f)
+
+        buildLapPath(left, top, right, bottom, rad)
         measure.setPath(path, false)
         lapLength = measure.length
 
         canvas.drawPath(path, trackPaint)
-        if (progress > 0f && lapLength > 0f) {
-            measure.getSegment(0f, progress * lapLength, segment, true)
-            canvas.drawPath(segment, tracePaint)
+        when {
+            // A finished lap is the closed contour itself; redrawing it as a segment would leave a
+            // butt-cap seam where the stroke meets its own starting point.
+            progress >= 1f -> canvas.drawPath(path, tracePaint)
+            progress > 0f && lapLength > 0f -> {
+                measure.getSegment(0f, progress * lapLength, segment, true)
+                canvas.drawPath(segment, tracePaint)
+            }
         }
+    }
+
+    /**
+     * The lap as one continuous clockwise contour that begins and ends at the middle of the top
+     * edge, so the orange stroke always starts from directly above the panel's centre.
+     */
+    private fun buildLapPath(l: Float, t: Float, r: Float, b: Float, rad: Float) {
+        val cx = (l + r) / 2f
+        val d = rad * 2f
+        path.reset()
+        path.moveTo(cx, t)
+        path.lineTo(r - rad, t)
+        path.arcTo(RectF(r - d, t, r, t + d), 270f, 90f)
+        path.lineTo(r, b - rad)
+        path.arcTo(RectF(r - d, b - d, r, b), 0f, 90f)
+        path.lineTo(l + rad, b)
+        path.arcTo(RectF(l, b - d, l + d, b), 90f, 90f)
+        path.lineTo(l, t + rad)
+        path.arcTo(RectF(l, t, l + d, t + d), 180f, 90f)
+        path.lineTo(cx, t)
+        path.close()
     }
 }

@@ -58,10 +58,9 @@ private const val CONFIRM_WINDOW_MS = 700L
 private const val MODEL_CONFIRMATIONS = 3
 private const val PAIR_PREFIX = "scanlink://pair?"
 private const val MODEL_EVERY_MS = 200L
-// Gun-trigger hold bounds and the window a armed trigger stays valid waiting for a read.
+// Gun-trigger hold bounds.
 private const val GUN_HOLD_MIN_MS = 300
 private const val GUN_HOLD_MAX_MS = 2000
-private const val GUN_TRIGGER_TIMEOUT_MS = 1200L
 
 class MainActivity : AppCompatActivity() {
     private lateinit var store: PairStore
@@ -228,6 +227,13 @@ class MainActivity : AppCompatActivity() {
                         // A tap that never reached the trigger unwinds the lap instead of leaving
                         // it half-drawn around the viewfinder.
                         cancelHoldRing(reverse = true)
+                    } else if (scanHeld) {
+                        // The lap finished but no code went out: letting go cancels it. The ring
+                        // unwinds and the armed trigger is dropped, so a late frame cannot fire a
+                        // press the operator has already abandoned. If a code was already on its
+                        // way, handleCode spent the trigger and hid the ring, so both are no-ops.
+                        cancelHoldRing(reverse = true)
+                        triggerArmed = false
                     }
                     chipHeld = false
                     scanHeld = false
@@ -236,6 +242,7 @@ class MainActivity : AppCompatActivity() {
                     ui.removeCallbacks(chipHold)
                     ui.removeCallbacks(gunHold)
                     cancelHoldRing(reverse = false)
+                    triggerArmed = false
                     chipHeld = false
                     scanHeld = false
                 }
@@ -680,7 +687,6 @@ class MainActivity : AppCompatActivity() {
             store.gunMode = checked
             // A half-used trigger must not survive the toggle that disarms the whole mode.
             triggerArmed = false
-            ui.removeCallbacks(triggerClear)
             holdRow.visibility = if (checked) View.VISIBLE else View.GONE
         }
 
@@ -730,22 +736,17 @@ class MainActivity : AppCompatActivity() {
         scanHeld = true
         tapArea.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         armTrigger()
-        // The lap is complete and the shot is out; the ring has nothing left to show.
-        cancelHoldRing(reverse = false)
+        // The lap is complete and the trigger is armed; the ring stays lit at full until a code
+        // actually goes out or the finger is lifted, so the operator can see it is still waiting.
     }
 
-    /** Drops an armed trigger that never got a read, so a stale press cannot fire a later code. */
-    private val triggerClear = Runnable {
-        if (triggerArmed) {
-            triggerArmed = false
-            Log.i("ScanLink", "gun trigger expired without a read")
-        }
-    }
-
+    /**
+     * Arms the trigger when the lap completes. There is no expiry timer: the trigger lives and
+     * dies with the finger, so it can never fire for a press the operator has let go of, and the
+     * full ring keeps saying "still waiting" for exactly as long as the trigger stays armed.
+     */
     private fun armTrigger() {
         triggerArmed = true
-        ui.removeCallbacks(triggerClear)
-        ui.postDelayed(triggerClear, GUN_TRIGGER_TIMEOUT_MS)
     }
 
     /**
@@ -760,6 +761,17 @@ class MainActivity : AppCompatActivity() {
         val animator = ValueAnimator.ofFloat(0f, 1f)
         animator.duration = gunHoldMs.toLong()
         animator.addUpdateListener { holdRing.progress = it.animatedValue as Float }
+        animator.addListener(object : AnimatorListenerAdapter() {
+            private var cancelled = false
+            override fun onAnimationCancel(animation: Animator) {
+                cancelled = true
+            }
+            override fun onAnimationEnd(animation: Animator) {
+                // Snap to a full lap when the fill finishes on its own; a fill that is cancelled
+                // mid-draw is unwound by cancelHoldRing instead of snapping.
+                if (!cancelled && holdAnimator === animator) holdRing.progress = 1f
+            }
+        })
         holdAnimator = animator
         animator.start()
     }
@@ -826,7 +838,6 @@ class MainActivity : AppCompatActivity() {
         // nothing is visible to show the new one.
         ui.removeCallbacks(chipHold)
         ui.removeCallbacks(gunHold)
-        ui.removeCallbacks(triggerClear)
         triggerArmed = false
         scanHeld = false
         cancelHoldRing(reverse = false)
@@ -900,8 +911,12 @@ class MainActivity : AppCompatActivity() {
         } else if (sending) {
             return
         }
-        // One long-press buys exactly one read; the trigger is spent here, not on the press.
-        if (gunMode) triggerArmed = false
+        // One long-press buys exactly one read; the trigger is spent here, and the ring's job is
+        // done once a code is actually on its way out.
+        if (gunMode) {
+            triggerArmed = false
+            cancelHoldRing(reverse = false)
+        }
         sendCode(code, src, fromModel)
     }
 
@@ -1079,7 +1094,6 @@ class MainActivity : AppCompatActivity() {
         ui.removeCallbacks(chipHold)
         ui.removeCallbacks(gunHold)
         ui.removeCallbacks(afWatchdog)
-        ui.removeCallbacks(triggerClear)
         holdAnimator?.cancel()
         holdAnimator = null
         stopHeartbeat()
