@@ -37,25 +37,25 @@ pub static RULES: &[Rule] = &[
     // 域名判定只要求出现 lenovo 字母。大小写一律不收窄:标签上偶尔出现小写,
     // 这种兜底比漏命中好。解析层保留扫到的原样,是否转大写由界面开关决定。
     Rule {
-        name: "联想C壳 乐享服务二维码 解析",
+        name: "联想C壳 乐享服务 二维码 解析",
         pattern: r"(?i)^.*lenovo.*s=([A-Za-z0-9]{8}).*$",
         replacement: "$1",
     },
-    // 联想D壳 二维码 解析1:标签把"小写/数字前缀 + 8 位大写序列号 + 数字尾段"连在一起扫出来。
+    // 联想D壳 二维码 解析 1:标签把"小写/数字前缀 + 8 位大写序列号 + 数字尾段"连在一起扫出来。
     // 序列号的判据是"大写开头的 8 位"、且前面必须有一段**以小写字母开头**的小写/数字 ——
     // 只要求"小写或数字"会让单个数字也当得上前缀,把 AB1234567X 这类序列号截错。
     // 前缀字母不限 PF/MP;这里刻意不分大小写:小写前缀 + 大写序列号正是判据本身。
     Rule {
-        name: "联想D壳 二维码 解析1",
+        name: "联想D壳 二维码 解析 1",
         pattern: r"^[a-z][a-z0-9]*([A-Z][A-Z0-9]{7})[0-9]*$",
         replacement: "$1",
     },
-    // 联想D壳 二维码 解析2:标签扫出来是 SN(8 位)+MO(12 位)连着的 20 位全大写串,只取 SN 送窗口。
+    // 联想D壳 二维码 解析 2:标签扫出来是 SN(8 位)+MO(12 位)连着的 20 位全大写串,只取 SN 送窗口。
     // 他列的拒绝全部落回原样,靠形状闸自己挡:含小写、长度≠20、第 1/2 位非字母、
     // 第 9 位(MO 首位)非字母、GS1 的 1S 开头(首位是数字)。刻意不分大小写:小写就是别的码,不救。
     // MO 前缀白名单他没传 = 不限制,没做。
     Rule {
-        name: "联想D壳 二维码 解析2",
+        name: "联想D壳 二维码 解析 2",
         pattern: r"^([A-Z]{2}[A-Z0-9]{6})([A-Z][A-Z0-9]{11})$",
         replacement: "$1",
     },
@@ -252,7 +252,7 @@ mod tests {
     fn the_lenovo_rule_takes_the_eight_char_serial_after_s() {
         let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=AB12CD34_K9J8H7G6F5");
         assert_eq!(out, "AB12CD34");
-        assert_eq!(hit, Some("联想C壳 乐享服务二维码 解析"));
+        assert_eq!(hit, Some("联想C壳 乐享服务 二维码 解析"));
 
         // 没有 s= 的普通 URL 不命中
         let (out, hit) = run(RULES, "https://example.com/page?a=1");
@@ -272,16 +272,16 @@ mod tests {
         // 域名大小写不影响判定
         let (out, hit) = run(RULES, "HTTP://WX.LENOVO.CN/s=AB12CD34_K9J8H7G6F5");
         assert_eq!(out, "AB12CD34");
-        assert_eq!(hit, Some("联想C壳 乐享服务二维码 解析"));
+        assert_eq!(hit, Some("联想C壳 乐享服务 二维码 解析"));
 
         // 序列号里出现小写也收(兜底);输出保留扫到的原样,不转大写
         let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=ab12cD34_K9J8H7G6F5");
         assert_eq!(out, "ab12cD34");
-        assert_eq!(hit, Some("联想C壳 乐享服务二维码 解析"));
+        assert_eq!(hit, Some("联想C壳 乐享服务 二维码 解析"));
 
         let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=ab12cd34_k9j8h7g6f5");
         assert_eq!(out, "ab12cd34");
-        assert_eq!(hit, Some("联想C壳 乐享服务二维码 解析"));
+        assert_eq!(hit, Some("联想C壳 乐享服务 二维码 解析"));
 
         // 两条规则互不抢:惠普那条要逗号,联想这条要 s=
         let (out, hit) = run(RULES, "AB1234567X,CD12345#AB2,16-zz0000YY");
@@ -301,7 +301,7 @@ mod tests {
         // 乐享那种 8 位 + 下划线尾巴:来酷的 20 位闸不接,落给乐享规则
         let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=AB12CD34_K9J8H7G6F5");
         assert_eq!(out, "AB12CD34");
-        assert_eq!(hit, Some("联想C壳 乐享服务二维码 解析"));
+        assert_eq!(hit, Some("联想C壳 乐享服务 二维码 解析"));
 
         // 域名里没有 lenovo 不命中,原样打出
         let (out, hit) = run(RULES, "https://example.com/s=870041049BLDX5CR0433");
@@ -319,12 +319,12 @@ mod tests {
     fn the_lenovo_serial_rule_takes_the_eight_chars_after_a_lowercase_prefix() {
         let (out, hit) = run(RULES, "ab12cd34EF12GH348001");
         assert_eq!(out, "EF12GH34");
-        assert_eq!(hit, Some("联想D壳 二维码 解析1"));
+        assert_eq!(hit, Some("联想D壳 二维码 解析 1"));
 
         // 前缀字母不限 PF/MP:形状一样就命中
         let (out, hit) = run(RULES, "ab12cd34QR78ST908001");
         assert_eq!(out, "QR78ST90");
-        assert_eq!(hit, Some("联想D壳 二维码 解析1"));
+        assert_eq!(hit, Some("联想D壳 二维码 解析 1"));
 
         // 没有前缀(开头就是大写)不命中 —— 这道闸挡住普通大写码
         let (out, hit) = run(RULES, "EF12GH348001");
@@ -408,7 +408,7 @@ mod tests {
         ] {
             let (out, hit) = run(RULES, code);
             assert_eq!(out, sn);
-            assert_eq!(hit, Some("联想D壳 二维码 解析2"));
+            assert_eq!(hit, Some("联想D壳 二维码 解析 2"));
         }
 
         // 他列的拒绝全部落回原样:小写、第 2 位数字、第 9 位数字、GS1 开头、长度不对
@@ -461,12 +461,12 @@ mod tests {
         // 解析1:小写前缀 + 8 位大写序列号,两头带空格
         let (out, hit) = run(RULES, " ab12cd34EF12GH348001 ");
         assert_eq!(out, "EF12GH34");
-        assert_eq!(hit, Some("联想D壳 二维码 解析1"));
+        assert_eq!(hit, Some("联想D壳 二维码 解析 1"));
 
         // 解析2:SN(8)+MO(12),尾随换行也收
         let (out, hit) = run(RULES, " MP2QBFG2MPNXB4A2106T\n");
         assert_eq!(out, "MP2QBFG2");
-        assert_eq!(hit, Some("联想D壳 二维码 解析2"));
+        assert_eq!(hit, Some("联想D壳 二维码 解析 2"));
 
         // 华硕:尾空格不再挡命中
         let (out, hit) = run(RULES, "https://qs.asus.com/A1B2C3D4E5F6G7H8 ");
