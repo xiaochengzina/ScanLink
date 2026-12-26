@@ -37,6 +37,15 @@ pub static RULES: &[Rule] = &[Rule {
         pattern: r"(?i)^.*lenovo.*s=([A-Za-z0-9]{8}).*$",
         replacement: "$1",
     },
+    // 联想序列号解析:标签把"小写/数字前缀 + 8 位大写序列号 + 数字尾段"连在一起扫出来。
+    // 序列号的判据是"大写开头的 8 位"、且前面必须有一段**以小写字母开头**的小写/数字 ——
+    // 只要求"小写或数字"会让单个数字也当得上前缀,把 5CD5446QF2 这类序列号截错。
+    // 前缀字母不限 PF/MP;这里刻意不分大小写:小写前缀 + 大写序列号正是判据本身。
+    Rule {
+        name: "联想序列号解析",
+        pattern: r"^[a-z][a-z0-9]*([A-Z][A-Z0-9]{7})[0-9]*$",
+        replacement: "$1",
+    },
 ];
 
 pub struct Compiled {
@@ -240,6 +249,38 @@ mod tests {
         let (out, hit) = run(RULES, "5CD5446QF2,BM7T0PA#AB2,16-am0000TX");
         assert_eq!(out, "5CD5446QF2");
         assert_eq!(hit, Some("惠普（HP）序列号解析"));
+    }
+
+    /// 使用方给的第三条规则:小写/数字前缀后面那 8 位大写开头的段是序列号。
+    #[test]
+    fn the_lenovo_serial_rule_takes_the_eight_chars_after_a_lowercase_prefix() {
+        let (out, hit) = run(RULES, "pf4jhl27PFNXB3908001");
+        assert_eq!(out, "PFNXB390");
+        assert_eq!(hit, Some("联想序列号解析"));
+
+        // 前缀字母不限 PF/MP:形状一样就命中
+        let (out, hit) = run(RULES, "ab12cd34MPNXB3908001");
+        assert_eq!(out, "MPNXB390");
+        assert_eq!(hit, Some("联想序列号解析"));
+
+        // 没有前缀(开头就是大写)不命中 —— 这道闸挡住普通大写码
+        let (out, hit) = run(RULES, "PFNXB3908001");
+        assert_eq!(out, "PFNXB3908001");
+        assert_eq!(hit, None);
+
+        let (out, hit) = run(RULES, "ABCDEFGH12");
+        assert_eq!(out, "ABCDEFGH12");
+        assert_eq!(hit, None);
+
+        // 前缀只有一个数字不算前缀:惠普那种序列号不能被截错
+        let (out, hit) = run(RULES, "5CD5446QF2");
+        assert_eq!(out, "5CD5446QF2");
+        assert_eq!(hit, None);
+
+        // 序列号后面跟字母不命中,原样打出
+        let (out, hit) = run(RULES, "pf4jhl27PFNXB390ABCD");
+        assert_eq!(out, "pf4jhl27PFNXB390ABCD");
+        assert_eq!(hit, None);
     }
 
     /// 惠普也收小写:SKU 小写照样命中((?i) 放开了大小写)。
