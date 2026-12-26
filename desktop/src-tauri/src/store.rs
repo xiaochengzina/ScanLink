@@ -20,6 +20,9 @@ pub struct Config {
     pub enter_suffix: bool,
     #[serde(default)]
     pub focus_whitelist: Vec<String>,
+    /// 字符解析的总开关。规则本身写死在 parse.rs,这里只存开关,老配置文件缺这一项也能读。
+    #[serde(default)]
+    pub parse_enabled: bool,
 }
 
 fn env_first(keys: &[&str], fallback: &str) -> PathBuf {
@@ -55,6 +58,7 @@ pub fn defaults() -> Config {
         typing_enabled: true,
         enter_suffix: false,
         focus_whitelist: Vec::new(),
+        parse_enabled: false,
     }
 }
 
@@ -272,6 +276,25 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().starts_with("config.json.corrupt-"))
             .count();
         assert_eq!(quarantined, 0, "a healthy config must not be quarantined");
+    }
+
+    #[test]
+    fn a_config_written_before_the_parse_switch_still_loads() {
+        // Every PC in the field has a config.json without this field. It must not be
+        // quarantined, and the switch must come back off rather than on.
+        let base = dir("preparse");
+        let secret = crate::proto::b64(&[9u8; 32]);
+        let legacy = format!(
+            r#"{{"v":1,"pc_name":"PC","secret":"{secret}","devices":{{}},"typing_enabled":true,"enter_suffix":false,"focus_whitelist":[]}}"#
+        );
+        std::fs::write(base.join("config.json"), legacy).unwrap();
+        let mut back = load_from(&base);
+        assert_eq!(back.pc_name, "PC", "a legacy config must not be thrown away");
+        assert!(!back.parse_enabled, "the switch defaults to off");
+
+        back.parse_enabled = true;
+        save_to(&base, &back).unwrap();
+        assert!(load_from(&base).parse_enabled, "the switch must survive a save");
     }
 
     #[test]

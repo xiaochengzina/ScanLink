@@ -4,9 +4,11 @@ mod engine;
 mod gate;
 mod keytype;
 mod label;
+mod parse;
 mod proto;
 mod store;
 
+use std::borrow::Cow;
 use std::net::UdpSocket;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -100,15 +102,26 @@ fn printable_only(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).collect()
 }
 
-/// One code -> config -> label resolution -> focus gate -> typed or clipboard.
+/// One code -> config -> label resolution -> parse rules -> focus gate -> typed or clipboard.
 /// Shared by the windowed and headless entry points so they cannot drift apart.
 fn route_scan(engine: &Arc<engine::Engine>, code: &str, src: &str, device: &str) -> Value {
-    let (typing, enter, whitelist) = {
+    let (typing, enter, whitelist, parse_on) = {
         let cfg = engine.cfg.lock().unwrap();
-        (cfg.typing_enabled, cfg.enter_suffix, cfg.focus_whitelist.clone())
+        (
+            cfg.typing_enabled,
+            cfg.enter_suffix,
+            cfg.focus_whitelist.clone(),
+            cfg.parse_enabled,
+        )
     };
     let (resolved, fields) = label::serial_of(code);
-    let text = printable_only(&resolved);
+    // 解析排在标签解码之后:标签密文交给规则只会被打乱,先还原成序列号再解析。
+    let (parsed, rule) = if parse_on {
+        parse::apply(&resolved)
+    } else {
+        (Cow::Borrowed(resolved.as_str()), None)
+    };
+    let text = printable_only(&parsed);
     let dropped = text.chars().count() != resolved.chars().count();
     let focused = gate::foreground_process();
     let mut units = 0usize;
@@ -146,6 +159,7 @@ fn route_scan(engine: &Arc<engine::Engine>, code: &str, src: &str, device: &str)
         "route": routed, "focused": focused, "copied": copied, "whitelist": whitelist,
         "partial": routed == "typed" && units > 0 && attempted_of(&text, enter) != units,
         "typed_text": text, "fields": rows, "typed_units": units, "stripped_control": dropped,
+        "parse_rule": rule,
         "raw": code, "src": src, "device": device,
     });
     *engine.delivery.lock().unwrap() = Some(summary.clone());
@@ -175,10 +189,11 @@ fn show_main_window(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, WINDOW, tauri::WebviewUrl::App("index.html".into()))
         .title("ScanLink")
-        .inner_size(720.0, 640.0)
+        .inner_size(720.0, 800.0)
         // Default equals the smallest size that fits without scrolling; the window
-        // stays resizable so it can only be made larger.
-        .min_inner_size(720.0, 640.0)
+        // stays resizable so it can only be made larger. 800 is measured on the live
+        // window with two paired devices: content is 781px, so 700 scrolled and 800 does not.
+        .min_inner_size(720.0, 800.0)
         .resizable(true)
         .center()
         .visible(true)
@@ -273,6 +288,14 @@ fn status(app: AppHandle, state: State<'_, Arc<Runtime>>) -> Value {
     );
     info["online"] = json!(state.cfg.online());
     info["scans"] = json!(state.cfg.scans.load(Ordering::SeqCst));
+    // 只给桌面界面,不进 /info:手机不需要知道解析规则,局域网契约保持原样。
+    info["parse_enabled"] = json!(state.cfg.cfg.lock().unwrap().parse_enabled);
+    info["parse_rules"] = json!(
+        parse::listed()
+            .into_iter()
+            .map(|(name, pattern, replacement)| json!({"name": name, "pattern": pattern, "replacement": replacement}))
+            .collect::<Vec<Value>>()
+    );
     info["window_open"] = json!(app.get_webview_window(WINDOW).is_some());
     info["autostart"] = json!(app.autolaunch().is_enabled().unwrap_or(false));
     info["last"] = match state.cfg.last.lock().unwrap().as_ref() {
@@ -309,6 +332,30 @@ fn set_whitelist(state: State<'_, Arc<Runtime>>, rules: Vec<String>) -> Value {
         .collect();
     store::save(&cfg);
     json!({"focus_whitelist": cfg.focus_whitelist})
+}
+
+#[tauri::command]
+fn set_parse(state: State<'_, Arc<Runtime>>, enabled: bool) -> Value {
+    let mut cfg = state.cfg.cfg.lock().unwrap();
+    cfg.parse_enabled = enabled;
+    store::save(&cfg);
+    json!({"parse_enabled": cfg.parse_enabled})
+}
+
+/// 「试一下」框:贴一段码,看它会变成什么。故意不看 parse_enabled —— 规则是写死的,
+/// 开关关着的时候也该能验证规则本身。这条命令不投递任何东西。
+#[tauri::command]
+fn parse_preview(code: String) -> Value {
+    let bounded: String = code.chars().take(engine::MAX_CODE).collect();
+    let (resolved, _) = label::serial_of(&bounded);
+    let (parsed, rule) = parse::apply(&resolved);
+    let text = printable_only(&parsed);
+    json!({
+        "input": bounded,
+        "output": text,
+        "rule": rule,
+        "changed": text != bounded,
+    })
 }
 
 #[tauri::command]
@@ -418,7 +465,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            pair_payload, status, set_flags, set_whitelist, set_autostart, unpair, hide_to_tray
+            pair_payload, status, set_flags, set_whitelist, set_parse, parse_preview,
+            set_autostart, unpair, hide_to_tray
         ])
         .build(tauri::generate_context!())
         .expect("error while building scanlink")
@@ -435,10 +483,29 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::printable_only;
+    use super::{parse_preview, printable_only};
+    use crate::label;
 
     fn from_codes(codes: &[u32]) -> String {
         codes.iter().filter_map(|c| char::from_u32(*c)).collect()
+    }
+
+    /// 解析排在标签解码之后:密文要先还原成序列号,规则才看得见内容。
+    /// 顺序反过来,规则就会在密文上乱改一通。
+    #[test]
+    fn preview_decodes_a_label_before_rules_see_it() {
+        let cipher = label::encrypt("S:SN42|P:9|M:x", label::DEFAULT_KEY);
+        let out = parse_preview(cipher);
+        assert_eq!(out["output"].as_str().unwrap(), "SN42");
+        assert!(out["rule"].is_null(), "no rule is baked in yet");
+    }
+
+    #[test]
+    fn preview_leaves_ordinary_codes_alone() {
+        let out = parse_preview("https://xcz.me/p?id=7&t=2".to_string());
+        assert_eq!(out["output"].as_str().unwrap(), "https://xcz.me/p?id=7&t=2");
+        assert_eq!(out["changed"], serde_json::json!(false));
+        assert!(out["rule"].is_null());
     }
 
     #[test]

@@ -15,7 +15,7 @@ use crate::store::{self, Config, Device};
 const NONCE_TTL: Duration = Duration::from_secs(60);
 const SESSION_TTL: Duration = Duration::from_secs(12 * 3600);
 const PRESENCE_TTL: Duration = Duration::from_secs(20);
-const MAX_CODE: usize = 4096;
+pub const MAX_CODE: usize = 4096;
 const MAX_MID: usize = 64;
 const MID_TTL: Duration = Duration::from_secs(120);
 const MID_WINDOW: usize = 128;

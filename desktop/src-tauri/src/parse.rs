@@ -1,0 +1,164 @@
+//! 内置解析规则:扫到的码里带着链接、机型号这类多余内容时,把电脑端真正要用的那一段挑出来。
+//!
+//! 规则写死在这里,不进配置 —— 改一条规则要改代码、重出包,所以界面只读地列出它们。
+//! 用 `regex`(RE2)而不是手写匹配:RE2 保证线性时间,一条写坏的规则不会让扫码路径指数回溯。
+
+use std::borrow::Cow;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+pub struct Rule {
+    /// 界面上显示的名字,说明这条规则针对哪种码
+    pub name: &'static str,
+    pub pattern: &'static str,
+    /// 命中后替换成什么;`$1`、`${name}` 按 regex 的展开规则取捕获组。
+    /// 替换的是**命中的那一段**,不是整条码 —— 所以"从码里取出某一段"的规则,
+    /// pattern 必须两头都盖住(例如 `.*sn=([^&]+).*` 配 `$1`),否则只会就地挖掉一小块。
+    pub replacement: &'static str,
+}
+
+/// 还没有规则。使用方给出规则后加在这里,每条都要配一个测试。
+pub static RULES: &[Rule] = &[];
+
+pub struct Compiled {
+    name: &'static str,
+    replacement: &'static str,
+    re: Regex,
+}
+
+/// 写错的规则跳过而不是 panic:release 是 panic=abort,一次 panic 会带走整个服务。
+fn compile(rules: &[Rule]) -> Vec<Compiled> {
+    rules
+        .iter()
+        .filter_map(|rule| match Regex::new(rule.pattern) {
+            Ok(re) => Some(Compiled { name: rule.name, replacement: rule.replacement, re }),
+            Err(err) => {
+                eprintln!("scanlink: 解析规则「{}」编译失败,已跳过: {err}", rule.name);
+                None
+            }
+        })
+        .collect()
+}
+
+static COMPILED: LazyLock<Vec<Compiled>> = LazyLock::new(|| compile(RULES));
+
+/// 按顺序试每条规则,第一条命中就停。命中却产出空串时退回原文 —— 空串打进窗口
+/// 等于"扫了没反应",和 label.rs 里空序列号退回原码是同一条理由。
+pub fn apply(text: &str) -> (Cow<'_, str>, Option<&'static str>) {
+    apply_with(&COMPILED, text)
+}
+
+fn apply_with<'a>(
+    compiled: &[Compiled],
+    text: &'a str,
+) -> (Cow<'a, str>, Option<&'static str>) {
+    for entry in compiled {
+        let replaced = entry.re.replace(text, entry.replacement);
+        // 没命中,和命中了但结果一样,对使用方是同一件事:内容没被改写。
+        if replaced.as_ref() == text {
+            continue;
+        }
+        if replaced.is_empty() {
+            return (Cow::Borrowed(text), None);
+        }
+        return (Cow::Owned(replaced.into_owned()), Some(entry.name));
+    }
+    (Cow::Borrowed(text), None)
+}
+
+/// 界面上列出来的规则。取编译结果而不是原表,列出来的就是真正在跑的那几条。
+pub fn listed() -> Vec<(&'static str, &'static str, &'static str)> {
+    COMPILED
+        .iter()
+        .map(|entry| (entry.name, entry.re.as_str(), entry.replacement))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(rules: &[Rule], text: &str) -> (String, Option<&'static str>) {
+        let compiled = compile(rules);
+        let (out, hit) = apply_with(&compiled, text);
+        (out.into_owned(), hit)
+    }
+
+    fn rule(name: &'static str, pattern: &'static str, replacement: &'static str) -> Rule {
+        Rule { name, pattern, replacement }
+    }
+
+    /// 规则表是空的,所以引擎本身必须能被单独测到 —— 否则等规则进来时就没有回归网。
+    #[test]
+    fn first_matching_rule_wins_and_later_ones_are_not_tried() {
+        let rules = [
+            rule("取链接参数", r".*[?&]sn=([^&]+).*", "$1"),
+            rule("整条删掉", ".*", ""),
+        ];
+        let (out, hit) = run(&rules, "https://wms.local/asset?sn=AB12&x=1");
+        assert_eq!(out, "AB12");
+        assert_eq!(hit, Some("取链接参数"));
+    }
+
+    /// 替换只动命中的那一段。漏写两头的 `.*` 就会挖掉一小块而不是取出整条 ——
+    /// 这条把那个坑钉住,以后写规则时能看见正确形状。
+    #[test]
+    fn an_unanchored_pattern_replaces_only_the_matched_part() {
+        let rules = [rule("取链接参数", r"[?&]sn=([^&]+)", "$1")];
+        let (out, _) = run(&rules, "https://wms.local/asset?sn=AB12&x=1");
+        assert_eq!(out, "https://wms.local/assetAB12&x=1");
+    }
+
+    #[test]
+    fn a_rule_that_yields_nothing_falls_back_to_the_original() {
+        let rules = [rule("清空", r"SN\d+", "")];
+        let (out, hit) = run(&rules, "SN12345");
+        assert_eq!(out, "SN12345", "an empty result must not be typed");
+        assert_eq!(hit, None);
+    }
+
+    #[test]
+    fn no_match_leaves_the_text_alone() {
+        let rules = [rule("取参数", r"[?&]sn=([^&]+)", "$1")];
+        let (out, hit) = run(&rules, "30379");
+        assert_eq!(out, "30379");
+        assert_eq!(hit, None);
+
+        let (out, hit) = run(&[], "anything");
+        assert_eq!(out, "anything");
+        assert_eq!(hit, None, "an empty rule table must never claim a hit");
+    }
+
+    #[test]
+    fn a_rule_that_matches_but_changes_nothing_is_not_reported() {
+        let rules = [rule("原样", "SN", "SN")];
+        let (out, hit) = run(&rules, "SN12345");
+        assert_eq!(out, "SN12345");
+        assert_eq!(hit, None);
+    }
+
+    #[test]
+    fn a_bad_pattern_is_skipped_not_fatal() {
+        let rules = [rule("坏的", r"(unclosed", ""), rule("好的", "^A$", "B")];
+        let compiled = compile(&rules);
+        assert_eq!(compiled.len(), 1, "only the compilable rule survives");
+        let (out, hit) = apply_with(&compiled, "A");
+        assert_eq!(out, "B");
+        assert_eq!(hit, Some("好的"));
+    }
+
+    #[test]
+    fn baked_rules_all_compile() {
+        assert_eq!(
+            COMPILED.len(),
+            RULES.len(),
+            "a rule that does not compile is silently dropped from the scan path"
+        );
+        for entry in RULES {
+            assert!(!entry.name.is_empty(), "every rule needs a name to show in the UI");
+            assert!(!entry.pattern.is_empty());
+        }
+    }
+
+}

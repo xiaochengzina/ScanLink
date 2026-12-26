@@ -39,6 +39,22 @@
         <table class="fields" id="fields" hidden></table>
       </section>
 
+      <section class="card parse">
+        <h2>字符解析</h2>
+        <div class="row">
+          <span>按内置规则改写后再打进窗口</span>
+          <span class="sw"><input type="checkbox" id="f-parse" /><i></i></span>
+        </div>
+        <div class="try">
+          <input type="text" id="p-code" placeholder="试一下:贴一段码,看规则会把它变成什么" />
+          <div class="p-out" id="p-out"></div>
+        </div>
+        <details class="rules">
+          <summary>内置规则 <span id="rule-count">0</span> 条</summary>
+          <ul id="rule-list"></ul>
+        </details>
+      </section>
+
       <section class="card settings">
         <h2>投递</h2>
         <div class="opts">

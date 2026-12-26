@@ -56,10 +56,11 @@ main {
   flex: 1;
   display: grid;
   grid-template-columns: minmax(240px, 32%) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto auto;
   grid-template-areas:
     "pair devices"
     "pair last"
+    "parse parse"
     "settings settings";
   gap: clamp(10px, 1.6vw, 20px);
   padding: 0 clamp(14px, 2.4vw, 32px) clamp(14px, 2.4vw, 32px);
@@ -69,6 +70,7 @@ main {
 main > .card:nth-of-type(2) { grid-area: devices; }
 main > .card:nth-of-type(3) { grid-area: last; }
 .settings { grid-area: settings; }
+.parse { grid-area: parse; }
 /* right column boxes fill the pairing card's height, like the sketch */
 main > .card:nth-of-type(2), main > .card:nth-of-type(3) {
   display: flex;
@@ -232,4 +234,31 @@ button.unpair.yes { background: var(--bad); border-color: var(--bad); color: #ff
 }
 .row input[type="text"]:focus { outline: none; border-color: var(--brand); }
 .row input::placeholder { color: #b8b8b8; font-family: inherit; }
+
+/* 字符解析:开关一行、试算框一行、只读规则表。间距对齐 h2 的 12px,不另立档位 */
+.parse .row { padding: 0 0 12px; }
+.try input[type="text"] {
+  width: 100%;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font: 13px ui-monospace, Consolas, monospace;
+}
+.try input[type="text"]:focus { outline: none; border-color: var(--brand); }
+.try input::placeholder { color: #b8b8b8; font-family: inherit; }
+.p-out {
+  margin-top: 8px;
+  min-height: 1.55em;
+  font-size: 12.5px;
+  color: var(--muted);
+  word-break: break-all;
+}
+.rules { margin-top: 12px; font-size: 12.5px; color: var(--muted); }
+.rules summary { cursor: pointer; }
+.rules ul { margin: 8px 0 0; padding-left: 18px; }
+.rules li { margin-bottom: 5px; word-break: break-all; }
+.rules li.none { list-style: none; }
+.rules code { font-family: ui-monospace, Consolas, monospace; }
 

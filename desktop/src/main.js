@@ -55,7 +55,8 @@ function renderLast(last, delivery) {
   const [label, cls] = ROUTES[delivery.route] || [delivery.route, "disabled"];
   const typed = delivery.typed_text || "";
   route.innerHTML = `<span class="tag ${cls}">${esc(label)}</span>`
-    + (typed && typed !== last.code ? `打进「${esc(typed)}」` : "");
+    + (typed && typed !== last.code ? `打进「${esc(typed)}」` : "")
+    + (delivery.parse_rule ? ` · ${esc(delivery.parse_rule)}` : "");
   const rows = delivery.fields || [];
   if (!rows.length) {
     table.hidden = true;
@@ -66,6 +67,22 @@ function renderLast(last, delivery) {
   table.innerHTML = "<tbody>" + rows.map((r) =>
     `<tr class="${r.key === "?" ? "fallback" : ""}"><th>${esc(r.label)}</th><td>${
       esc(r.value) || "—"}</td></tr>`).join("") + "</tbody>";
+}
+
+function renderParse(st) {
+  if (document.activeElement !== $("f-parse")) $("f-parse").checked = !!st.parse_enabled;
+  const rules = st.parse_rules || [];
+  $("rule-count").textContent = rules.length;
+  $("rule-list").innerHTML = rules.length
+    ? rules
+        .map(
+          (r) =>
+            `<li><b>${esc(r.name)}</b><br><code>${esc(r.pattern)}</code> → <code>${esc(
+              r.replacement
+            )}</code></li>`
+        )
+        .join("")
+    : '<li class="none">还没有内置规则</li>';
 }
 
 async function refresh() {
@@ -80,6 +97,7 @@ async function refresh() {
     renderLast(st.last, st.delivery);
     $("f-typing").checked = !!st.typing_enabled;
     $("f-enter").checked = !!st.enter_suffix;
+    renderParse(st);
     if (document.activeElement !== $("f-autostart")) $("f-autostart").checked = !!st.autostart;
     if (document.activeElement !== $("f-wl")) $("f-wl").value = (st.focus_whitelist || []).join(", ");
   } catch (err) {
@@ -102,6 +120,30 @@ async function pushFlags() {
   if (!invoke) return;
   await invoke("set_flags", { typing: $("f-typing").checked, enter: $("f-enter").checked });
   refresh();
+}
+
+async function pushParse() {
+  if (!invoke) return;
+  await invoke("set_parse", { enabled: $("f-parse").checked });
+  refresh();
+}
+
+/// 试算框走 parse_preview:它不看开关,也不投递任何东西,所以开关关着也能验规则。
+async function preview() {
+  const out = $("p-out");
+  const code = $("p-code").value;
+  if (!code) {
+    out.textContent = "";
+    return;
+  }
+  if (!invoke) return;
+  try {
+    const r = await invoke("parse_preview", { code });
+    const head = r.rule ? r.rule : "没有规则命中";
+    out.textContent = r.changed ? `${head} · 打进「${r.output}」` : `${head} · 原样打出`;
+  } catch (err) {
+    out.textContent = "试算失败";
+  }
 }
 
 async function saveWhitelist() {
@@ -127,6 +169,8 @@ async function unpairDevice(deviceId) {
 function bind() {
   $("f-typing").addEventListener("change", pushFlags);
   $("f-enter").addEventListener("change", pushFlags);
+  $("f-parse").addEventListener("change", pushParse);
+  $("p-code").addEventListener("input", preview);
   $("f-autostart").addEventListener("change", toggleAutostart);
   $("f-wl").addEventListener("change", saveWhitelist);
   $("f-wl").addEventListener("keydown", (e) => { if (e.key === "Enter") $("f-wl").blur(); });
