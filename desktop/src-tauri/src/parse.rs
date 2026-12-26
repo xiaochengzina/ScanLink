@@ -60,6 +60,15 @@ pub static RULES: &[Rule] = &[Rule {
         pattern: r"(?i)^.*tongfang.*[?&]qr=([A-Za-z0-9]+).*$",
         replacement: "$1",
     },
+    // 联想D壳 二维码 变种解析:标签扫出来是 SN(8 位)+MO(12 位)连着的 20 位全大写串,只取 SN 送窗口。
+    // 他列的拒绝全部落回原样,靠形状闸自己挡:含小写、长度≠20、第 1/2 位非字母、
+    // 第 9 位(MO 首位)非字母、GS1 的 1S 开头(首位是数字)。刻意不分大小写:小写就是别的码,不救。
+    // MO 前缀白名单他没传 = 不限制,没做。
+    Rule {
+        name: "联想D壳 二维码 变种解析",
+        pattern: r"^([A-Z]{2}[A-Z0-9]{6})([A-Z][A-Z0-9]{11})$",
+        replacement: "$1",
+    },
 ];
 
 pub struct Compiled {
@@ -346,6 +355,39 @@ mod tests {
         let (out, hit) = run(RULES, "http://qr.i-tongfang.com:8080/default.aspx?qr=");
         assert_eq!(out, "http://qr.i-tongfang.com:8080/default.aspx?qr=");
         assert_eq!(hit, None);
+    }
+
+    /// 使用方给的第六条规则:SN(8)+MO(12) 的 20 位全大写串,只取 SN。
+    #[test]
+    fn the_lenovo_variant_rule_takes_the_sn_of_a_twenty_char_string() {
+        for (code, sn) in [
+            ("MP2QBFG2MPNXB4A2106T", "MP2QBFG2"),
+            ("MP28JT19MPNXB26080FX", "MP28JT19"),
+            ("MP1YLMQFMPNXB1222034", "MP1YLMQF"),
+            ("MP2QBFG2R990B1927004", "MP2QBFG2"),
+        ] {
+            let (out, hit) = run(RULES, code);
+            assert_eq!(out, sn);
+            assert_eq!(hit, Some("联想D壳 二维码 变种解析"));
+        }
+
+        // 他列的拒绝全部落回原样:小写、第 2 位数字、第 9 位数字、GS1 开头、长度不对
+        for code in [
+            "mp2qbfg2mpnxb4a2106t",
+            "MP2QBFG2mpnxb4a2106t",
+            "R914DW6NR990B1927004",
+            "12ABCDEF1234567890AB",
+            "12345678901234567890",
+            "MP2QBFG21PNXB4A2106T",
+            "1S21CF000XCDMP28JT19",
+            "21CF000XCD",
+            "MPNXB1222034",
+            "MP2QBFG2MPNXB4A2106TX",
+        ] {
+            let (out, hit) = run(RULES, code);
+            assert_eq!(out, code, "must pass through untouched: {code}");
+            assert_eq!(hit, None, "must not claim a hit for: {code}");
+        }
     }
 
     /// 惠普也收小写:SKU 小写照样命中((?i) 放开了大小写)。
