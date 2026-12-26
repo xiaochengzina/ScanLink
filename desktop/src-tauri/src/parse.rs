@@ -20,9 +20,18 @@ pub struct Rule {
 
 /// 使用方给出的规则。每条都要配一个测试。
 /// pattern 必须盖住整条码,否则只会就地挖掉一小块(见 Rule::replacement 的说明)。
-/// 数组顺序 = 他定的:品牌 联想›华硕›惠普›机械革命,品牌内 C壳›D壳。
-/// 几条 pattern 互不重叠,顺序只决定界面列表的样子和先试谁。
+/// 数组顺序 = 他定的:品牌 联想›华硕›惠普›机械革命,品牌内 C壳›D壳;联想 C壳内 来酷 排在 乐享服务 前。
+/// 顺序决定界面列表的样子和先试谁。来酷那条钉 20 位、乐享那条取 8 位,来酷必须在前,
+/// 否则 20 位先来酷的码会被乐享的 8 位闸截成前 8 位。
 pub static RULES: &[Rule] = &[
+    // 联想来酷C壳 二维码 解析:来酷标签的服务链接,s= 后面固定 20 位就是序列号(他确认长度固定)。
+    // 钉死 20 位,好跟那条 8 位的乐享服务规则互不抢;域名闸只要求出现 lenovo 字母、不分大小写。
+    // 必须排在那条 8 位的乐享服务规则之前 —— 否则 20 位会被它的 8 位闸截成前 8 位。
+    Rule {
+        name: "联想来酷C壳 二维码 解析",
+        pattern: r"(?i)^.*lenovo.*s=([A-Za-z0-9]{20}).*$",
+        replacement: "$1",
+    },
     // 联想笔记本标签上的服务链接:官方说 S/N 主机编号以 PF/R3/R0/S1 等开头、共 8 位,
     // 所以取 s= 后面那 8 位;下划线后面的 10 位不是序列号,不取。
     // 域名判定只要求出现 lenovo 字母。大小写一律不收窄:标签上偶尔出现小写,
@@ -278,6 +287,31 @@ mod tests {
         let (out, hit) = run(RULES, "AB1234567X,CD12345#AB2,16-zz0000YY");
         assert_eq!(out, "AB1234567X");
         assert_eq!(hit, Some("惠普D壳 DataMatrix 解析"));
+    }
+
+    /// 联想来酷C壳:s= 后面固定 20 位就是序列号,整段取出。
+    /// 20 位闸让它跟 8 位的乐享服务规则互不抢:来酷码落给来酷,乐享码落给乐享。
+    #[test]
+    fn the_laikoo_rule_takes_the_whole_s_value() {
+        // 来酷:20 位整段取出
+        let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=870041049BLDX5CR0433");
+        assert_eq!(out, "870041049BLDX5CR0433");
+        assert_eq!(hit, Some("联想来酷C壳 二维码 解析"));
+
+        // 乐享那种 8 位 + 下划线尾巴:来酷的 20 位闸不接,落给乐享规则
+        let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=AB12CD34_K9J8H7G6F5");
+        assert_eq!(out, "AB12CD34");
+        assert_eq!(hit, Some("联想C壳 乐享服务二维码 解析"));
+
+        // 域名里没有 lenovo 不命中,原样打出
+        let (out, hit) = run(RULES, "https://example.com/s=870041049BLDX5CR0433");
+        assert_eq!(out, "https://example.com/s=870041049BLDX5CR0433");
+        assert_eq!(hit, None);
+
+        // 头尾空格也收(上一笔 trim 的行为,顺带钉住)
+        let (out, hit) = run(RULES, " http://wx.lenovo.cn/s=870041049BLDX5CR0433 ");
+        assert_eq!(out, "870041049BLDX5CR0433");
+        assert_eq!(hit, Some("联想来酷C壳 二维码 解析"));
     }
 
     /// 使用方给的第三条规则:小写/数字前缀后面那 8 位大写开头的段是序列号。
