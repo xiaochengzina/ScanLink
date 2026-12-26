@@ -39,11 +39,18 @@ pub static RULES: &[Rule] = &[Rule {
     },
     // 联想D壳 二维码 解析:标签把"小写/数字前缀 + 8 位大写序列号 + 数字尾段"连在一起扫出来。
     // 序列号的判据是"大写开头的 8 位"、且前面必须有一段**以小写字母开头**的小写/数字 ——
-    // 只要求"小写或数字"会让单个数字也当得上前缀,把 5CD5446QF2 这类序列号截错。
+    // 只要求"小写或数字"会让单个数字也当得上前缀,把 AB1234567X 这类序列号截错。
     // 前缀字母不限 PF/MP;这里刻意不分大小写:小写前缀 + 大写序列号正是判据本身。
     Rule {
         name: "联想D壳 二维码 解析",
         pattern: r"^[a-z][a-z0-9]*([A-Z][A-Z0-9]{7})[0-9]*$",
+        replacement: "$1",
+    },
+    // 华硕支持链接:序列号是最后一段路径。域名闸只要求出现 asus 字母、不分大小写;
+    // 结尾有没有一个点都收(扫到的码和手写文本都可能带)。
+    Rule {
+        name: "华硕C壳 二维码 解析",
+        pattern: r"(?i)^.*asus.*/([A-Za-z0-9]+)\.?$",
         replacement: "$1",
     },
 ];
@@ -184,13 +191,13 @@ mod tests {
     /// 使用方给的第一条规则:只有第二段像 HP SKU 才命中,只取第一段序列号。
     #[test]
     fn the_hp_rule_takes_the_first_field_only() {
-        let (out, hit) = run(RULES, "5CD5446QF2,BM7T0PA#AB2,16-am0000TX");
-        assert_eq!(out, "5CD5446QF2");
+        let (out, hit) = run(RULES, "AB1234567X,CD12345#AB2,16-zz0000YY");
+        assert_eq!(out, "AB1234567X");
         assert_eq!(hit, Some("惠普D壳 DataMatrix 解析"));
 
         // SKU 在、没有尾段:照样只取序列号
-        let (out, hit) = run(RULES, "5CD5446QF2,BM7T0PA#AB2");
-        assert_eq!(out, "5CD5446QF2");
+        let (out, hit) = run(RULES, "AB1234567X,CD12345#AB2");
+        assert_eq!(out, "AB1234567X");
         assert_eq!(hit, Some("惠普D壳 DataMatrix 解析"));
 
         // 带逗号但不是惠普标签:不命中,原样打出
@@ -199,21 +206,21 @@ mod tests {
         assert_eq!(hit, None);
 
         // 没有逗号:整条就是序列号,内容没变,不算命中
-        let (out, hit) = run(RULES, "5CD5446QF2");
-        assert_eq!(out, "5CD5446QF2");
+        let (out, hit) = run(RULES, "AB1234567X");
+        assert_eq!(out, "AB1234567X");
         assert_eq!(hit, None);
 
         // 以逗号开头:第一段为空,不命中,原样打出
-        let (out, hit) = run(RULES, ",BM7T0PA#AB2");
-        assert_eq!(out, ",BM7T0PA#AB2");
+        let (out, hit) = run(RULES, ",CD12345#AB2");
+        assert_eq!(out, ",CD12345#AB2");
         assert_eq!(hit, None);
     }
 
     /// 使用方给的第二条规则:联想服务链接里取 s= 后面那 8 位主机编号。
     #[test]
     fn the_lenovo_rule_takes_the_eight_char_serial_after_s() {
-        let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=PF4JHL27_1YGJ9UM9LS");
-        assert_eq!(out, "PF4JHL27");
+        let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=AB12CD34_K9J8H7G6F5");
+        assert_eq!(out, "AB12CD34");
         assert_eq!(hit, Some("联想C壳 乐享服务二维码 解析"));
 
         // 没有 s= 的普通 URL 不命中
@@ -222,50 +229,50 @@ mod tests {
         assert_eq!(hit, None);
 
         // s= 后面不足 8 位不命中,原样打出
-        let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=PF4JHL");
-        assert_eq!(out, "http://wx.lenovo.cn/s=PF4JHL");
+        let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=AB12CD");
+        assert_eq!(out, "http://wx.lenovo.cn/s=AB12CD");
         assert_eq!(hit, None);
 
         // 形状全对但域名里没有 lenovo:不命中 —— 域名判定就是这道闸
-        let (out, hit) = run(RULES, "https://example.com/s=PF4JHL27_1YGJ9UM9LS");
-        assert_eq!(out, "https://example.com/s=PF4JHL27_1YGJ9UM9LS");
+        let (out, hit) = run(RULES, "https://example.com/s=AB12CD34_K9J8H7G6F5");
+        assert_eq!(out, "https://example.com/s=AB12CD34_K9J8H7G6F5");
         assert_eq!(hit, None);
 
         // 域名大小写不影响判定
-        let (out, hit) = run(RULES, "HTTP://WX.LENOVO.CN/s=PF4JHL27_1YGJ9UM9LS");
-        assert_eq!(out, "PF4JHL27");
+        let (out, hit) = run(RULES, "HTTP://WX.LENOVO.CN/s=AB12CD34_K9J8H7G6F5");
+        assert_eq!(out, "AB12CD34");
         assert_eq!(hit, Some("联想C壳 乐享服务二维码 解析"));
 
         // 序列号里出现小写也收(兜底);输出保留扫到的原样,不转大写
-        let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=PF4jhL27_1YGJ9UM9LS");
-        assert_eq!(out, "PF4jhL27");
+        let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=ab12cD34_K9J8H7G6F5");
+        assert_eq!(out, "ab12cD34");
         assert_eq!(hit, Some("联想C壳 乐享服务二维码 解析"));
 
-        let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=pf4jhl27_1ygj9um9ls");
-        assert_eq!(out, "pf4jhl27");
+        let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=ab12cd34_k9j8h7g6f5");
+        assert_eq!(out, "ab12cd34");
         assert_eq!(hit, Some("联想C壳 乐享服务二维码 解析"));
 
         // 两条规则互不抢:惠普那条要逗号,联想这条要 s=
-        let (out, hit) = run(RULES, "5CD5446QF2,BM7T0PA#AB2,16-am0000TX");
-        assert_eq!(out, "5CD5446QF2");
+        let (out, hit) = run(RULES, "AB1234567X,CD12345#AB2,16-zz0000YY");
+        assert_eq!(out, "AB1234567X");
         assert_eq!(hit, Some("惠普D壳 DataMatrix 解析"));
     }
 
     /// 使用方给的第三条规则:小写/数字前缀后面那 8 位大写开头的段是序列号。
     #[test]
     fn the_lenovo_serial_rule_takes_the_eight_chars_after_a_lowercase_prefix() {
-        let (out, hit) = run(RULES, "pf4jhl27PFNXB3908001");
-        assert_eq!(out, "PFNXB390");
+        let (out, hit) = run(RULES, "ab12cd34EF12GH348001");
+        assert_eq!(out, "EF12GH34");
         assert_eq!(hit, Some("联想D壳 二维码 解析"));
 
         // 前缀字母不限 PF/MP:形状一样就命中
-        let (out, hit) = run(RULES, "ab12cd34MPNXB3908001");
-        assert_eq!(out, "MPNXB390");
+        let (out, hit) = run(RULES, "ab12cd34QR78ST908001");
+        assert_eq!(out, "QR78ST90");
         assert_eq!(hit, Some("联想D壳 二维码 解析"));
 
         // 没有前缀(开头就是大写)不命中 —— 这道闸挡住普通大写码
-        let (out, hit) = run(RULES, "PFNXB3908001");
-        assert_eq!(out, "PFNXB3908001");
+        let (out, hit) = run(RULES, "EF12GH348001");
+        assert_eq!(out, "EF12GH348001");
         assert_eq!(hit, None);
 
         let (out, hit) = run(RULES, "ABCDEFGH12");
@@ -273,21 +280,44 @@ mod tests {
         assert_eq!(hit, None);
 
         // 前缀只有一个数字不算前缀:惠普那种序列号不能被截错
-        let (out, hit) = run(RULES, "5CD5446QF2");
-        assert_eq!(out, "5CD5446QF2");
+        let (out, hit) = run(RULES, "AB1234567X");
+        assert_eq!(out, "AB1234567X");
         assert_eq!(hit, None);
 
         // 序列号后面跟字母不命中,原样打出
-        let (out, hit) = run(RULES, "pf4jhl27PFNXB390ABCD");
-        assert_eq!(out, "pf4jhl27PFNXB390ABCD");
+        let (out, hit) = run(RULES, "ab12cd34EF12GH34ABCD");
+        assert_eq!(out, "ab12cd34EF12GH34ABCD");
+        assert_eq!(hit, None);
+    }
+
+    /// 使用方给的第四条规则:华硕支持链接取最后一段路径作序列号。
+    #[test]
+    fn the_asus_rule_takes_the_last_path_segment() {
+        let (out, hit) = run(RULES, "https://qs.asus.com/A1B2C3D4E5F6G7H8.");
+        assert_eq!(out, "A1B2C3D4E5F6G7H8");
+        assert_eq!(hit, Some("华硕C壳 二维码 解析"));
+
+        // 结尾有没有点都收
+        let (out, hit) = run(RULES, "https://qs.asus.com/A1B2C3D4E5F6G7H8");
+        assert_eq!(out, "A1B2C3D4E5F6G7H8");
+        assert_eq!(hit, Some("华硕C壳 二维码 解析"));
+
+        // 域名里没有 asus 不命中
+        let (out, hit) = run(RULES, "https://example.com/A1B2C3D4E5F6G7H8");
+        assert_eq!(out, "https://example.com/A1B2C3D4E5F6G7H8");
+        assert_eq!(hit, None);
+
+        // 路径空不命中,原样打出
+        let (out, hit) = run(RULES, "https://qs.asus.com/");
+        assert_eq!(out, "https://qs.asus.com/");
         assert_eq!(hit, None);
     }
 
     /// 惠普也收小写:SKU 小写照样命中((?i) 放开了大小写)。
     #[test]
     fn the_hp_rule_accepts_lowercase_sku() {
-        let (out, hit) = run(RULES, "5CD5446QF2,bm7t0pa#ab2,16-am0000TX");
-        assert_eq!(out, "5CD5446QF2");
+        let (out, hit) = run(RULES, "AB1234567X,cd12345#ab2,16-zz0000YY");
+        assert_eq!(out, "AB1234567X");
         assert_eq!(hit, Some("惠普D壳 DataMatrix 解析"));
     }
 
@@ -295,11 +325,11 @@ mod tests {
     #[test]
     fn near_miss_sku_shapes_do_not_hit() {
         for code in [
-            "5CD5446QF2,ABC#AB2",          // SKU 前段太短
-            "5CD5446QF2,BM7T0PA#AB",       // 后段太短
-            "5CD5446QF2,BM7T0PA#AB23",     // 后段太长
-            "5CD5446QF2,BM7T0PA-AB2",      // 没有 #
-            "X,Y,BM7T0PA#AB2",             // SKU 不在第二段
+            "AB1234567X,ABC#AB2",          // SKU 前段太短
+            "AB1234567X,CD12345#AB",       // 后段太短
+            "AB1234567X,CD12345#AB23",     // 后段太长
+            "AB1234567X,CD12345-AB2",      // 没有 #
+            "X,Y,CD12345#AB2",             // SKU 不在第二段
         ] {
             let (out, hit) = run(RULES, code);
             assert_eq!(out, code, "must pass through untouched: {code}");

@@ -198,13 +198,13 @@ fn show_main_window(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, WINDOW, tauri::WebviewUrl::App("index.html".into()))
         .title("ScanLink")
-        .inner_size(720.0, 920.0)
+        .inner_size(720.0, 950.0)
         // Default equals the smallest size that fits without scrolling; the window
-        // stays resizable so it can only be made larger. 920 is measured on the live
-        // window with two paired devices, the rule table open with three rules and both
-        // parse switches shown: content is 914px. Collapse the rule table to get back
-        // to about 880.
-        .min_inner_size(720.0, 920.0)
+        // stays resizable so it can only be made larger. 950 is measured on the live
+        // window with two paired devices, the rule table open with four rules and both
+        // parse switches shown: content is 943px. Collapse the rule table to get back
+        // to about 910.
+        .min_inner_size(720.0, 950.0)
         .resizable(true)
         .center()
         .visible(true)
@@ -561,10 +561,10 @@ mod tests {
     /// 大写开关只作用于规则命中的输出;没命中的原样打出不受它影响。
     #[test]
     fn uppercase_switch_touches_only_rule_hits() {
-        let on = preview_of("5cd5446qf2,bm7t0pa#ab2", &BTreeMap::new(), true);
-        assert_eq!(on["output"].as_str().unwrap(), "5CD5446QF2");
-        let off = preview_of("5cd5446qf2,bm7t0pa#ab2", &BTreeMap::new(), false);
-        assert_eq!(off["output"].as_str().unwrap(), "5cd5446qf2");
+        let on = preview_of("ab1234567x,cd12345#ab2", &BTreeMap::new(), true);
+        assert_eq!(on["output"].as_str().unwrap(), "AB1234567X");
+        let off = preview_of("ab1234567x,cd12345#ab2", &BTreeMap::new(), false);
+        assert_eq!(off["output"].as_str().unwrap(), "ab1234567x");
 
         let passthrough = preview_of("abc,def", &BTreeMap::new(), true);
         assert_eq!(passthrough["output"].as_str().unwrap(), "abc,def");
