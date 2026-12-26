@@ -1,6 +1,9 @@
 package com.lan.scanlink
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -29,6 +32,8 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
@@ -53,6 +58,10 @@ private const val CONFIRM_WINDOW_MS = 700L
 private const val MODEL_CONFIRMATIONS = 3
 private const val PAIR_PREFIX = "scanlink://pair?"
 private const val MODEL_EVERY_MS = 200L
+// Gun-trigger hold bounds and the window a armed trigger stays valid waiting for a read.
+private const val GUN_HOLD_MIN_MS = 300
+private const val GUN_HOLD_MAX_MS = 2000
+private const val GUN_TRIGGER_TIMEOUT_MS = 1200L
 
 class MainActivity : AppCompatActivity() {
     private lateinit var store: PairStore
@@ -66,6 +75,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var focusRing: ImageView
     private lateinit var fieldsScroll: ScrollView
     private lateinit var fieldsList: LinearLayout
+    private lateinit var holdRing: HoldRing
+    private var holdAnimator: ValueAnimator? = null
     private val executor = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
     private var endpoint: Endpoint? = null
@@ -90,6 +101,12 @@ class MainActivity : AppCompatActivity() {
     private var rejectedByPc = false
     private var resumed = false
     private var tone: ToneGenerator? = null
+    private var gunMode = false
+    private var gunHoldMs = 750
+    /** Set while a gun-mode long-press is in progress, so the release does not also focus. */
+    private var scanHeld = false
+    /** Armed by a completed long-press; the next camera read is the one that gets sent. */
+    private var triggerArmed = false
 
     private val callback = object : BarcodeCallback {
         override fun barcodeResult(result: BarcodeResult) = handleCode(
@@ -147,6 +164,8 @@ class MainActivity : AppCompatActivity() {
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
         setContentView(R.layout.activity_main)
         store = PairStore(this)
+        gunMode = store.gunMode
+        gunHoldMs = store.gunHoldMs
         scanner = findViewById(R.id.barcode_view)
         pill = findViewById(R.id.tv_result)
         statusText = findViewById(R.id.tv_status)
@@ -157,6 +176,7 @@ class MainActivity : AppCompatActivity() {
         focusRing = findViewById(R.id.focus_ring)
         fieldsScroll = findViewById(R.id.fields_scroll)
         fieldsList = findViewById(R.id.fields_list)
+        holdRing = findViewById(R.id.hold_ring)
         for (name in arrayOf("zxing_viewfinder_view", "zxing_status_view")) {
             val id = resources.getIdentifier(name, "id", packageName)
             if (id != 0) findViewById<View?>(id)?.visibility = View.GONE
@@ -183,24 +203,41 @@ class MainActivity : AppCompatActivity() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     chipHeld = false
+                    scanHeld = false
                     downX = event.x
                     downY = event.y
-                    if (overChip(event.x, event.y)) ui.postDelayed(chipHold, HOLD_MS)
+                    when {
+                        // The chip keeps its own hold-to-switch; the gun trigger only listens
+                        // elsewhere on the viewfinder so the two never compete for one press.
+                        overChip(event.x, event.y) -> ui.postDelayed(chipHold, HOLD_MS)
+                        gunMode -> {
+                            ui.postDelayed(gunHold, gunHoldMs.toLong())
+                            startHoldRing()
+                        }
+                    }
                 }
                 MotionEvent.ACTION_UP -> {
                     ui.removeCallbacks(chipHold)
-                    if (!chipHeld) {
+                    ui.removeCallbacks(gunHold)
+                    if (!chipHeld && !scanHeld) {
                         lastAimAt = android.os.SystemClock.uptimeMillis()
                         manualFocus = true
                         ui.removeCallbacks(afWatchdog)
                         ui.postDelayed(afWatchdog, AF_TICK_MS)
                         focusAt(downX, downY)
+                        // A tap that never reached the trigger unwinds the lap instead of leaving
+                        // it half-drawn around the viewfinder.
+                        cancelHoldRing(reverse = true)
                     }
                     chipHeld = false
+                    scanHeld = false
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     ui.removeCallbacks(chipHold)
+                    ui.removeCallbacks(gunHold)
+                    cancelHoldRing(reverse = false)
                     chipHeld = false
+                    scanHeld = false
                 }
             }
             true
@@ -583,16 +620,77 @@ class MainActivity : AppCompatActivity() {
             if (mode == current) group.check(radio.id)
         }
         group.setOnCheckedChangeListener { _, checked -> owner[checked]?.let { setScanMode(it) } }
-        val label = TextView(this).apply {
+        val modeLabel = TextView(this).apply {
             text = getString(R.string.scan_mode)
             setTextColor(getColor(R.color.muted))
             textSize = 13f
         }
+
+        // Gun trigger: a switch, plus the hold duration it reads, shown only while it is on.
+        val switchTint = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(getColor(R.color.brand), getColor(R.color.gray)),
+        )
+        val gunSwitch = Switch(this).apply {
+            isChecked = store.gunMode
+            text = getString(R.string.gun_mode)
+            setTextColor(getColor(R.color.ink))
+            textSize = 16f
+            thumbTintList = switchTint
+            trackTintList = switchTint
+            setPadding(0, (9 * density).toInt(), 0, (9 * density).toInt())
+        }
+        val holdLabel = TextView(this).apply {
+            text = getString(R.string.gun_hold)
+            setTextColor(getColor(R.color.muted))
+            textSize = 13f
+        }
+        val holdValue = TextView(this).apply {
+            setTextColor(getColor(R.color.ink))
+            textSize = 14f
+        }
+        val holdSlider = SeekBar(this).apply {
+            max = GUN_HOLD_MAX_MS - GUN_HOLD_MIN_MS
+            progress = (store.gunHoldMs - GUN_HOLD_MIN_MS).coerceIn(0, max)
+        }
+        fun refreshHoldValue() {
+            holdValue.text = getString(R.string.gun_hold_value, (GUN_HOLD_MIN_MS + holdSlider.progress) / 1000.0)
+        }
+        refreshHoldValue()
+        holdSlider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                refreshHoldValue()
+                if (fromUser) {
+                    gunHoldMs = GUN_HOLD_MIN_MS + progress
+                    store.gunHoldMs = gunHoldMs
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+        })
+        val holdRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (store.gunMode) View.VISIBLE else View.GONE
+            addView(holdLabel)
+            addView(holdValue)
+            addView(holdSlider)
+        }
+        gunSwitch.setOnCheckedChangeListener { _, checked ->
+            gunMode = checked
+            store.gunMode = checked
+            // A half-used trigger must not survive the toggle that disarms the whole mode.
+            triggerArmed = false
+            ui.removeCallbacks(triggerClear)
+            holdRow.visibility = if (checked) View.VISIBLE else View.GONE
+        }
+
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding((20 * density).toInt(), (8 * density).toInt(), (20 * density).toInt(), 0)
-            addView(label)
+            addView(modeLabel)
             addView(group)
+            addView(gunSwitch)
+            addView(holdRow)
         }
         AlertDialog.Builder(this)
             .setTitle(R.string.settings)
@@ -624,6 +722,81 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * Gun trigger: the long-press completed, so one read is armed. The click confirms the trigger
+     * was pulled even when nothing is in frame; a successful read adds its own beep and buzz.
+     */
+    private val gunHold = Runnable {
+        scanHeld = true
+        tapArea.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        armTrigger()
+        // The lap is complete and the shot is out; the ring has nothing left to show.
+        cancelHoldRing(reverse = false)
+    }
+
+    /** Drops an armed trigger that never got a read, so a stale press cannot fire a later code. */
+    private val triggerClear = Runnable {
+        if (triggerArmed) {
+            triggerArmed = false
+            Log.i("ScanLink", "gun trigger expired without a read")
+        }
+    }
+
+    private fun armTrigger() {
+        triggerArmed = true
+        ui.removeCallbacks(triggerClear)
+        ui.postDelayed(triggerClear, GUN_TRIGGER_TIMEOUT_MS)
+    }
+
+    /**
+     * The orange lap starts tracing the moment the press begins and is exactly one full lap when
+     * the trigger would fire, so the ring and the shot land together.
+     */
+    private fun startHoldRing() {
+        holdAnimator?.cancel()
+        holdRing.progress = 0f
+        holdRing.visibility = View.VISIBLE
+        holdRing.bringToFront()
+        val animator = ValueAnimator.ofFloat(0f, 1f)
+        animator.duration = gunHoldMs.toLong()
+        animator.addUpdateListener { holdRing.progress = it.animatedValue as Float }
+        holdAnimator = animator
+        animator.start()
+    }
+
+    /**
+     * Stops the lap. [reverse] unwinds the trace at the same rate it was drawn - an abandoned press
+     * backs out instead of snapping away; otherwise the ring is dropped at once (the shot landed,
+     * or the gesture was cancelled from under the finger).
+     */
+    private fun cancelHoldRing(reverse: Boolean) {
+        val animator = holdAnimator
+        holdAnimator = null
+        animator?.cancel()
+        val from = holdRing.progress
+        if (!reverse || from <= 0f) {
+            hideHoldRing()
+            return
+        }
+        val back = ValueAnimator.ofFloat(from, 0f)
+        back.duration = (from * gunHoldMs).toLong().coerceAtLeast(1L)
+        back.addUpdateListener { holdRing.progress = it.animatedValue as Float }
+        back.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                // Only unwind-and-hide if this is still the running animation; a fresh press
+                // that replaced it has already restored the ring.
+                if (holdAnimator === back) hideHoldRing()
+            }
+        })
+        holdAnimator = back
+        back.start()
+    }
+
+    private fun hideHoldRing() {
+        holdRing.progress = 0f
+        holdRing.visibility = View.GONE
+    }
+
     /** The chip is not clickable, so taps fall through to the focus area; only its bounds are
      *  watched here, to decide whether this gesture should start the hold timer. While unbound
      *  the chip is hidden but keeps stale bounds, so a hold there must not rewrite the mode. */
@@ -652,6 +825,11 @@ class MainActivity : AppCompatActivity() {
         // Otherwise a hold that started just before the screen went dark switches the mode while
         // nothing is visible to show the new one.
         ui.removeCallbacks(chipHold)
+        ui.removeCallbacks(gunHold)
+        ui.removeCallbacks(triggerClear)
+        triggerArmed = false
+        scanHeld = false
+        cancelHoldRing(reverse = false)
         scanner.pause()
         stopHeartbeat()
         releaseMulticast()
@@ -682,6 +860,9 @@ class MainActivity : AppCompatActivity() {
             flashPill(getString(R.string.bad_pair_code), ok = false)
             return
         }
+        // Gun mode: a camera read is only honoured once a long-press has armed the trigger.
+        // Pairing codes above are exempt - they are how an unbound phone gets bound at all.
+        if (gunMode && src == "camera" && !triggerArmed) return
         if (code == lockedCode) {
             notify(code, "dup")
             return
@@ -719,6 +900,8 @@ class MainActivity : AppCompatActivity() {
         } else if (sending) {
             return
         }
+        // One long-press buys exactly one read; the trigger is spent here, not on the press.
+        if (gunMode) triggerArmed = false
         sendCode(code, src, fromModel)
     }
 
@@ -894,7 +1077,11 @@ class MainActivity : AppCompatActivity() {
         tone?.release()
         tone = null
         ui.removeCallbacks(chipHold)
+        ui.removeCallbacks(gunHold)
         ui.removeCallbacks(afWatchdog)
+        ui.removeCallbacks(triggerClear)
+        holdAnimator?.cancel()
+        holdAnimator = null
         stopHeartbeat()
         releaseMulticast()
         super.onDestroy()

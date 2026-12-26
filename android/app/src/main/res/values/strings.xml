@@ -40,4 +40,7 @@
     <string name="mode_auto">自动</string>
     <string name="mode_barcode">条形码</string>
     <string name="mode_qrcode">二维码</string>
+    <string name="gun_mode">长按扫码</string>
+    <string name="gun_hold">长按时长</string>
+    <string name="gun_hold_value">%1$.2f 秒</string>
 </resources>

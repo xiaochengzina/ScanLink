@@ -222,6 +222,12 @@
                 android:contentDescription="@null"
                 android:src="@drawable/ic_focus_ring"
                 android:visibility="gone" />
+
+            <com.lan.scanlink.HoldRing
+                android:id="@+id/hold_ring"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
         </FrameLayout>
 
         <LinearLayout
