@@ -247,6 +247,10 @@ button.unpair.yes { background: var(--bad); border-color: var(--bad); color: #ff
 }
 .sw input:checked + i { background: var(--brand); }
 .sw input:checked + i::after { transform: translateX(18px); }
+/* 总开关关掉时页面上其余控件禁用:轨道再淡一档、光标禁止 */
+.sw input:disabled { cursor: not-allowed; }
+.sw input:disabled + i { opacity: 0.45; }
+#p-code:disabled { background: #f2f1ee; color: #b8b8b8; cursor: not-allowed; }
 .row input[type="text"] {
   flex: 1;
   max-width: 220px;

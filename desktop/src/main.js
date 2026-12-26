@@ -70,9 +70,14 @@ function renderLast(last, delivery) {
 }
 
 function renderParse(st) {
+  const off = !st.parse_enabled;
   if (document.activeElement !== $("f-parse")) $("f-parse").checked = !!st.parse_enabled;
   // 缺省视为开:和 Rust 侧 defaults() 的 parse_uppercase = true 对齐
   if (document.activeElement !== $("f-upper")) $("f-upper").checked = st.parse_uppercase !== false;
+  // 总开关关着,页面上其余控件一律禁用:改了也不生效,摆在那里只会误导
+  $("f-upper").disabled = off;
+  $("p-code").disabled = off;
+  if (off) $("p-out").textContent = "";
   const rules = st.parse_rules || [];
   const state = st.parse_rule_state || {};
   $("rule-count").textContent = rules.length;
@@ -86,7 +91,7 @@ function renderParse(st) {
             + `<span class="r-pat"><code>${esc(r.pattern)}</code> → <code>${esc(r.replacement)}</code></span>`
             + `<span class="sw mini"><input type="checkbox" data-rule="${esc(r.name)}"${
               on ? " checked" : ""
-            } /><i></i></span></li>`
+            }${off ? " disabled" : ""} /><i></i></span></li>`
           );
         })
         .join("")
