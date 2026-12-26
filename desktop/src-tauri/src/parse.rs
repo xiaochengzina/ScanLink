@@ -21,9 +21,11 @@ pub struct Rule {
 /// 使用方给出的规则。每条都要配一个测试。
 /// pattern 必须盖住整条码,否则只会就地挖掉一小块(见 Rule::replacement 的说明)。
 pub static RULES: &[Rule] = &[Rule {
-    // 惠普资产标签的 DataMatrix:第一段是序列号,后面是机型 SKU 和尾段
+    // 惠普资产标签的 DataMatrix:第一段是序列号,第二段是机型 SKU(7 位 + # + 3 位),
+    // 后面还有尾段。SKU 的形状是"这是惠普标签"的判据 —— 光"带逗号"会把别的码也截断。
+    // 大小写敏感:小写 SKU 不命中,宁可原样打出也不要截错。
     name: "惠普（HP）序列号解析",
-    pattern: r"^([^,]+).*$",
+    pattern: r"^([^,]+),([A-Z0-9]{7}#[A-Z0-9]{3})(,.*)?$",
     replacement: "$1",
 }];
 
@@ -160,12 +162,22 @@ mod tests {
         assert_eq!(hit, Some("好的"));
     }
 
-    /// 使用方给的第一条规则:惠普标签只取第一段序列号。
+    /// 使用方给的第一条规则:只有第二段像 HP SKU 才命中,只取第一段序列号。
     #[test]
     fn the_hp_rule_takes_the_first_field_only() {
         let (out, hit) = run(RULES, "5CD5446QF2,BM7T0PA#AB2,16-am0000TX");
         assert_eq!(out, "5CD5446QF2");
         assert_eq!(hit, Some("惠普（HP）序列号解析"));
+
+        // SKU 在、没有尾段:照样只取序列号
+        let (out, hit) = run(RULES, "5CD5446QF2,BM7T0PA#AB2");
+        assert_eq!(out, "5CD5446QF2");
+        assert_eq!(hit, Some("惠普（HP）序列号解析"));
+
+        // 带逗号但不是惠普标签:不命中,原样打出
+        let (out, hit) = run(RULES, "ABC,DEF");
+        assert_eq!(out, "ABC,DEF");
+        assert_eq!(hit, None);
 
         // 没有逗号:整条就是序列号,内容没变,不算命中
         let (out, hit) = run(RULES, "5CD5446QF2");
@@ -176,6 +188,23 @@ mod tests {
         let (out, hit) = run(RULES, ",BM7T0PA#AB2");
         assert_eq!(out, ",BM7T0PA#AB2");
         assert_eq!(hit, None);
+    }
+
+    /// SKU 形状差一点就不命中:长度、大小写都算。宁可原样打出,不要截错。
+    #[test]
+    fn near_miss_sku_shapes_do_not_hit() {
+        for code in [
+            "5CD5446QF2,ABC#AB2",          // SKU 前段太短
+            "5CD5446QF2,BM7T0PA#AB",       // 后段太短
+            "5CD5446QF2,BM7T0PA#AB23",     // 后段太长
+            "5CD5446QF2,bm7t0pa#ab2",      // 小写
+            "5CD5446QF2,BM7T0PA-AB2",      // 没有 #
+            "X,Y,BM7T0PA#AB2",             // SKU 不在第二段
+        ] {
+            let (out, hit) = run(RULES, code);
+            assert_eq!(out, code, "must pass through untouched: {code}");
+            assert_eq!(hit, None, "must not claim a hit for: {code}");
+        }
     }
 
     /// 每条规则自己的小开关:停用的那条不参与,下一条照常顶上。
