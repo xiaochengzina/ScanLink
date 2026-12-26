@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.view.animation.LinearInterpolator
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
@@ -792,6 +793,9 @@ class MainActivity : AppCompatActivity() {
         }
         val back = ValueAnimator.ofFloat(from, 0f)
         back.duration = (from * gunHoldMs).toLong().coerceAtLeast(1L)
+        // Linear, not the default accelerate-decelerate: a steady unwinding reads as the arc
+        // sweeping back counter-clockwise, instead of hanging full at the top then snapping away.
+        back.interpolator = LinearInterpolator()
         back.addUpdateListener { holdRing.progress = it.animatedValue as Float }
         back.addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {

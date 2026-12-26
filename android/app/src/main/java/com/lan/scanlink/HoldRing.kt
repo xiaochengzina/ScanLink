@@ -75,6 +75,9 @@ class HoldRing @JvmOverloads constructor(
             // butt-cap seam where the stroke meets its own starting point.
             progress >= 1f -> canvas.drawPath(path, tracePaint)
             progress > 0f && lapLength > 0f -> {
+                // getSegment APPENDS to the destination path; without rewinding, every stroke
+                // ever drawn accumulates and the lap can never visually shrink back.
+                segment.rewind()
                 measure.getSegment(0f, progress * lapLength, segment, true)
                 canvas.drawPath(segment, tracePaint)
             }
