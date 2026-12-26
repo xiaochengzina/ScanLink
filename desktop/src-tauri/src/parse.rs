@@ -27,7 +27,15 @@ pub static RULES: &[Rule] = &[Rule {
     name: "惠普（HP）序列号解析",
     pattern: r"^([^,]+),([A-Z0-9]{7}#[A-Z0-9]{3})(,.*)?$",
     replacement: "$1",
-}];
+},
+    // 联想笔记本标签上的服务链接:官方说 S/N 主机编号以 PF/R3/R0/S1 等开头、共 8 位,
+    // 所以取 s= 后面那 8 位;下划线后面的 10 位不是序列号,不取。
+    Rule {
+        name: "联想（Lenovo）序列号解析",
+        pattern: r"^.*s=([A-Z0-9]{8}).*$",
+        replacement: "$1",
+    },
+];
 
 pub struct Compiled {
     name: &'static str,
@@ -188,6 +196,29 @@ mod tests {
         let (out, hit) = run(RULES, ",BM7T0PA#AB2");
         assert_eq!(out, ",BM7T0PA#AB2");
         assert_eq!(hit, None);
+    }
+
+    /// 使用方给的第二条规则:联想服务链接里取 s= 后面那 8 位主机编号。
+    #[test]
+    fn the_lenovo_rule_takes_the_eight_char_serial_after_s() {
+        let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=PF4JHL27_1YGJ9UM9LS");
+        assert_eq!(out, "PF4JHL27");
+        assert_eq!(hit, Some("联想（Lenovo）序列号解析"));
+
+        // 没有 s= 的普通 URL 不命中
+        let (out, hit) = run(RULES, "https://example.com/page?a=1");
+        assert_eq!(out, "https://example.com/page?a=1");
+        assert_eq!(hit, None);
+
+        // s= 后面不足 8 位不命中,原样打出
+        let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=PF4JHL");
+        assert_eq!(out, "http://wx.lenovo.cn/s=PF4JHL");
+        assert_eq!(hit, None);
+
+        // 两条规则互不抢:惠普那条要逗号,联想这条要 s=
+        let (out, hit) = run(RULES, "5CD5446QF2,BM7T0PA#AB2,16-am0000TX");
+        assert_eq!(out, "5CD5446QF2");
+        assert_eq!(hit, Some("惠普（HP）序列号解析"));
     }
 
     /// SKU 形状差一点就不命中:长度、大小写都算。宁可原样打出,不要截错。
