@@ -37,12 +37,12 @@ pub static RULES: &[Rule] = &[Rule {
         pattern: r"(?i)^.*lenovo.*s=([A-Za-z0-9]{8}).*$",
         replacement: "$1",
     },
-    // 联想序列号解析:标签把"小写/数字前缀 + 8 位大写序列号 + 数字尾段"连在一起扫出来。
+    // 联想D壳 二维码 解析:标签把"小写/数字前缀 + 8 位大写序列号 + 数字尾段"连在一起扫出来。
     // 序列号的判据是"大写开头的 8 位"、且前面必须有一段**以小写字母开头**的小写/数字 ——
     // 只要求"小写或数字"会让单个数字也当得上前缀,把 5CD5446QF2 这类序列号截错。
     // 前缀字母不限 PF/MP;这里刻意不分大小写:小写前缀 + 大写序列号正是判据本身。
     Rule {
-        name: "联想序列号解析",
+        name: "联想D壳 二维码 解析",
         pattern: r"^[a-z][a-z0-9]*([A-Z][A-Z0-9]{7})[0-9]*$",
         replacement: "$1",
     },
@@ -256,12 +256,12 @@ mod tests {
     fn the_lenovo_serial_rule_takes_the_eight_chars_after_a_lowercase_prefix() {
         let (out, hit) = run(RULES, "pf4jhl27PFNXB3908001");
         assert_eq!(out, "PFNXB390");
-        assert_eq!(hit, Some("联想序列号解析"));
+        assert_eq!(hit, Some("联想D壳 二维码 解析"));
 
         // 前缀字母不限 PF/MP:形状一样就命中
         let (out, hit) = run(RULES, "ab12cd34MPNXB3908001");
         assert_eq!(out, "MPNXB390");
-        assert_eq!(hit, Some("联想序列号解析"));
+        assert_eq!(hit, Some("联想D壳 二维码 解析"));
 
         // 没有前缀(开头就是大写)不命中 —— 这道闸挡住普通大写码
         let (out, hit) = run(RULES, "PFNXB3908001");
