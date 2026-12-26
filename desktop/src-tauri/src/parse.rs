@@ -49,7 +49,7 @@ pub static RULES: &[Rule] = &[Rule {
     // 华硕支持链接:序列号是最后一段路径。域名闸只要求出现 asus 字母、不分大小写;
     // 结尾有没有一个点都收(扫到的码和手写文本都可能带)。
     Rule {
-        name: "华硕C壳 二维码 解析",
+        name: "华硕C壳/D壳 二维码 解析",
         pattern: r"(?i)^.*asus.*/([A-Za-z0-9]+)\.?$",
         replacement: "$1",
     },
@@ -295,12 +295,12 @@ mod tests {
     fn the_asus_rule_takes_the_last_path_segment() {
         let (out, hit) = run(RULES, "https://qs.asus.com/A1B2C3D4E5F6G7H8.");
         assert_eq!(out, "A1B2C3D4E5F6G7H8");
-        assert_eq!(hit, Some("华硕C壳 二维码 解析"));
+        assert_eq!(hit, Some("华硕C壳/D壳 二维码 解析"));
 
         // 结尾有没有点都收
         let (out, hit) = run(RULES, "https://qs.asus.com/A1B2C3D4E5F6G7H8");
         assert_eq!(out, "A1B2C3D4E5F6G7H8");
-        assert_eq!(hit, Some("华硕C壳 二维码 解析"));
+        assert_eq!(hit, Some("华硕C壳/D壳 二维码 解析"));
 
         // 域名里没有 asus 不命中
         let (out, hit) = run(RULES, "https://example.com/A1B2C3D4E5F6G7H8");
