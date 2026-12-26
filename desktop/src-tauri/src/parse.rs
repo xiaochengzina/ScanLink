@@ -18,8 +18,14 @@ pub struct Rule {
     pub replacement: &'static str,
 }
 
-/// 还没有规则。使用方给出规则后加在这里,每条都要配一个测试。
-pub static RULES: &[Rule] = &[];
+/// 使用方给出的规则。每条都要配一个测试。
+/// pattern 必须盖住整条码,否则只会就地挖掉一小块(见 Rule::replacement 的说明)。
+pub static RULES: &[Rule] = &[Rule {
+    // 惠普资产标签的 DataMatrix:第一段是序列号,后面是机型 SKU 和尾段
+    name: "惠普（HP）序列号解析",
+    pattern: r"^([^,]+).*$",
+    replacement: "$1",
+}];
 
 pub struct Compiled {
     name: &'static str,
@@ -152,6 +158,24 @@ mod tests {
         let (out, hit) = apply_with(&compiled, "A", &all_on);
         assert_eq!(out, "B");
         assert_eq!(hit, Some("好的"));
+    }
+
+    /// 使用方给的第一条规则:惠普标签只取第一段序列号。
+    #[test]
+    fn the_hp_rule_takes_the_first_field_only() {
+        let (out, hit) = run(RULES, "5CD5446QF2,BM7T0PA#AB2,16-am0000TX");
+        assert_eq!(out, "5CD5446QF2");
+        assert_eq!(hit, Some("惠普（HP）序列号解析"));
+
+        // 没有逗号:整条就是序列号,内容没变,不算命中
+        let (out, hit) = run(RULES, "5CD5446QF2");
+        assert_eq!(out, "5CD5446QF2");
+        assert_eq!(hit, None);
+
+        // 以逗号开头:第一段为空,不命中,原样打出
+        let (out, hit) = run(RULES, ",BM7T0PA#AB2");
+        assert_eq!(out, ",BM7T0PA#AB2");
+        assert_eq!(hit, None);
     }
 
     /// 每条规则自己的小开关:停用的那条不参与,下一条照常顶上。
