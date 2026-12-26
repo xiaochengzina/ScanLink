@@ -20,25 +20,34 @@
       </div>
     </header>
 
+    <nav class="tabs" id="tabs">
+      <button class="tab active" data-page="home">首页</button>
+      <button class="tab" data-page="parse">解析</button>
+      <button class="tab" data-page="settings">设置</button>
+    </nav>
+
     <main>
-      <section class="card pair">
-        <div class="qr" id="qr"><div class="qr-empty">生成中…</div></div>
-        <div class="meta"><span id="pcname">—</span><span class="sep">·</span><span id="pcaddr">—</span></div>
-        <button class="ghost" id="copy-payload">复制配对码</button>
+      <section class="page home" id="page-home">
+        <section class="card pair">
+          <div class="qr" id="qr"><div class="qr-empty">生成中…</div></div>
+          <div class="meta"><span id="pcname">—</span><span class="sep">·</span><span id="pcaddr">—</span></div>
+          <button class="ghost" id="copy-payload">复制配对码</button>
+        </section>
+
+        <section class="card" id="card-devices">
+          <h2>设备</h2>
+          <ul class="devices" id="devices"><li class="empty">还没有配对设备</li></ul>
+        </section>
+
+        <section class="card" id="card-last">
+          <h2>最近一码</h2>
+          <div class="code" id="last-code">—</div>
+          <div class="route" id="route"></div>
+          <table class="fields" id="fields" hidden></table>
+        </section>
       </section>
 
-      <section class="card">
-        <h2>设备</h2>
-        <ul class="devices" id="devices"><li class="empty">还没有配对设备</li></ul>
-      </section>
-
-      <section class="card">
-        <h2>最近一码</h2>
-        <div class="code" id="last-code">—</div>
-        <div class="route" id="route"></div>
-        <table class="fields" id="fields" hidden></table>
-      </section>
-
+      <section class="page hidden" id="page-parse">
       <section class="card parse">
         <h2>字符解析</h2>
         <div class="row">
@@ -58,7 +67,9 @@
           <ul id="rule-list"></ul>
         </details>
       </section>
+      </section>
 
+      <section class="page hidden" id="page-settings">
       <section class="card settings">
         <h2>投递</h2>
         <div class="opts">
@@ -67,6 +78,7 @@
           <label class="opt"><span>开机自动启动</span><span class="sw"><input type="checkbox" id="f-autostart" /><i></i></span></label>
           <label class="opt wide"><span>焦点白名单</span><input type="text" id="f-wl" placeholder="留空 = 任意窗口" /></label>
         </div>
+      </section>
       </section>
     </main>
 

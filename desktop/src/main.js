@@ -183,7 +183,17 @@ async function unpairDevice(deviceId) {
   refresh();
 }
 
+/// 一次只显示一页;三块都在 DOM 里,refresh 不用知道当前在哪页
+function showPage(name) {
+  for (const b of document.querySelectorAll(".tab")) b.classList.toggle("active", b.dataset.page === name);
+  for (const p of document.querySelectorAll(".page")) p.classList.toggle("hidden", p.id !== "page-" + name);
+}
+
 function bind() {
+  $("tabs").addEventListener("click", (event) => {
+    const button = event.target.closest(".tab");
+    if (button) showPage(button.dataset.page);
+  });
   $("f-typing").addEventListener("change", pushFlags);
   $("f-enter").addEventListener("change", pushFlags);
   $("f-parse").addEventListener("change", pushParse);

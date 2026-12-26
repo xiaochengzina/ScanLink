@@ -198,13 +198,15 @@ fn show_main_window(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, WINDOW, tauri::WebviewUrl::App("index.html".into()))
         .title("ScanLink")
-        .inner_size(720.0, 1003.0)
+        .inner_size(720.0, 524.0)
         // Default equals the smallest size that fits without scrolling; the window
-        // stays resizable so it can only be made larger. 1003 is measured on the live
-        // window with two paired devices, the rule table open with six rules and both
-        // parse switches shown: content is 999px. Collapse the rule table to get back
-        // to about 840.
-        .min_inner_size(720.0, 1003.0)
+        // stays resizable so it can only be made larger. Since the page split, the
+        // tallest page is 解析 with the rule table open: 519px measured on the live
+        // window (header bar 52 + nav 52 + card 398 + bottom padding 17; the header
+        // bar is clamp(52px, 7vh, 72px) so it pins to 52 at short viewports).
+        // 首页 needs about 472 and 设置 about 258. Collapse the rule table to get
+        // back to about 385.
+        .min_inner_size(720.0, 524.0)
         .resizable(true)
         .center()
         .visible(true)

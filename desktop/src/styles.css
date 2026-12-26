@@ -52,31 +52,50 @@ body {
 .conn.off .dot { background: var(--bad); }
 .conn.off { color: #a53232; }
 
+/* 分页:首页保留两列栅格,解析、设置各占一页;一次只显示一页 */
+.tabs {
+  display: flex;
+  gap: 8px;
+  padding: 4px clamp(14px, 2.4vw, 32px) 12px;
+}
+.tab {
+  background: #fff;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 7px 16px;
+  font-size: 13px;
+}
+.tab:hover { border-color: var(--brand); color: var(--brand); }
+.tab.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+
 main {
   flex: 1;
-  display: grid;
-  grid-template-columns: minmax(240px, 32%) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto auto;
-  grid-template-areas:
-    "pair devices"
-    "pair last"
-    "parse parse"
-    "settings settings";
-  gap: clamp(10px, 1.6vw, 20px);
-  padding: 0 clamp(14px, 2.4vw, 32px) clamp(14px, 2.4vw, 32px);
-  width: 100%;
-}
-.pair { grid-area: pair; }
-main > .card:nth-of-type(2) { grid-area: devices; }
-main > .card:nth-of-type(3) { grid-area: last; }
-.settings { grid-area: settings; }
-.parse { grid-area: parse; }
-/* right column boxes fill the pairing card's height, like the sketch */
-main > .card:nth-of-type(2), main > .card:nth-of-type(3) {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  padding: 0 clamp(14px, 2.4vw, 32px) clamp(14px, 2.4vw, 32px);
 }
-main > .card:nth-of-type(3) .fields { margin-top: auto; }
+/* 百分比高度在被拉伸的 flex 项里解不出来,首页靠 flex:1 撑满 */
+.page.home {
+  display: grid;
+  grid-template-columns: minmax(240px, 32%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "pair devices"
+    "pair last";
+  gap: clamp(10px, 1.6vw, 20px);
+  flex: 1;
+  min-height: 0;
+}
+/* 和 .page.home 同档特异性,放在后面才能盖住它 */
+.page.hidden { display: none; }
+.pair { grid-area: pair; }
+#card-devices { grid-area: devices; }
+#card-last { grid-area: last; }
+/* 右列两块撑满配对卡的高度,和草图一致 */
+#card-devices, #card-last { display: flex; flex-direction: column; }
+#card-last .fields { margin-top: auto; }
 
 .card { background: #fff; border-radius: var(--radius); padding: 18px; }
 h2 { margin: 0 0 12px; font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: 0.3px; }
