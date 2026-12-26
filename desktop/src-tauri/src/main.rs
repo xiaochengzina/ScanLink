@@ -106,7 +106,7 @@ fn printable_only(text: &str) -> String {
 /// One code -> config -> label resolution -> parse rules -> focus gate -> typed or clipboard.
 /// Shared by the windowed and headless entry points so they cannot drift apart.
 fn route_scan(engine: &Arc<engine::Engine>, code: &str, src: &str, device: &str) -> Value {
-    let (typing, enter, whitelist, parse_on, rule_state) = {
+    let (typing, enter, whitelist, parse_on, rule_state, uppercase) = {
         let cfg = engine.cfg.lock().unwrap();
         (
             cfg.typing_enabled,
@@ -114,6 +114,7 @@ fn route_scan(engine: &Arc<engine::Engine>, code: &str, src: &str, device: &str)
             cfg.focus_whitelist.clone(),
             cfg.parse_enabled,
             cfg.parse_rule_state.clone(),
+            cfg.parse_uppercase,
         )
     };
     let (resolved, fields) = label::serial_of(code);
@@ -123,6 +124,11 @@ fn route_scan(engine: &Arc<engine::Engine>, code: &str, src: &str, device: &str)
         parse::apply(&resolved, &enabled)
     } else {
         (Cow::Borrowed(resolved.as_str()), None)
+    };
+    // 大写只作用于规则命中的输出;没命中的原样打出不受这个开关影响。
+    let parsed = match (rule, uppercase) {
+        (Some(_), true) => Cow::Owned(parsed.to_uppercase()),
+        _ => parsed,
     };
     let text = printable_only(&parsed);
     let dropped = text.chars().count() != resolved.chars().count();
@@ -192,12 +198,12 @@ fn show_main_window(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, WINDOW, tauri::WebviewUrl::App("index.html".into()))
         .title("ScanLink")
-        .inner_size(720.0, 880.0)
+        .inner_size(720.0, 890.0)
         // Default equals the smallest size that fits without scrolling; the window
-        // stays resizable so it can only be made larger. 880 is measured on the live
-        // window with two paired devices and the rule table open: 818px with no rules,
-        // 872px with three. Collapse the table to get back to about 800.
-        .min_inner_size(720.0, 880.0)
+        // stays resizable so it can only be made larger. 890 is measured on the live
+        // window with two paired devices, the rule table open and both parse switches
+        // shown: content is 887px. Collapse the rule table to get back to about 850.
+        .min_inner_size(720.0, 890.0)
         .resizable(true)
         .center()
         .visible(true)
@@ -295,6 +301,7 @@ fn status(app: AppHandle, state: State<'_, Arc<Runtime>>) -> Value {
     // 只给桌面界面,不进 /info:手机不需要知道解析规则,局域网契约保持原样。
     info["parse_enabled"] = json!(state.cfg.cfg.lock().unwrap().parse_enabled);
     info["parse_rule_state"] = json!(state.cfg.cfg.lock().unwrap().parse_rule_state);
+    info["parse_uppercase"] = json!(state.cfg.cfg.lock().unwrap().parse_uppercase);
     info["parse_rules"] = json!(
         parse::listed()
             .into_iter()
@@ -347,7 +354,12 @@ struct RuleToggle {
 
 /// 主开关和每条规则的小开关一起存。规则名对不上的条目丢掉,免得规则改名后留下死配置。
 #[tauri::command]
-fn set_parse(state: State<'_, Arc<Runtime>>, enabled: bool, rules: Vec<RuleToggle>) -> Value {
+fn set_parse(
+    state: State<'_, Arc<Runtime>>,
+    enabled: bool,
+    rules: Vec<RuleToggle>,
+    uppercase: bool,
+) -> Value {
     let known: BTreeSet<&str> = parse::listed().iter().map(|(name, _, _)| *name).collect();
     let mut cfg = state.cfg.cfg.lock().unwrap();
     cfg.parse_enabled = enabled;
@@ -356,15 +368,24 @@ fn set_parse(state: State<'_, Arc<Runtime>>, enabled: bool, rules: Vec<RuleToggl
         .filter(|rule| known.contains(rule.name.as_str()))
         .map(|rule| (rule.name, rule.enabled))
         .collect();
+    cfg.parse_uppercase = uppercase;
     store::save(&cfg);
-    json!({"parse_enabled": cfg.parse_enabled, "parse_rule_state": cfg.parse_rule_state})
+    json!({
+        "parse_enabled": cfg.parse_enabled,
+        "parse_rule_state": cfg.parse_rule_state,
+        "parse_uppercase": cfg.parse_uppercase,
+    })
 }
 
-fn preview_of(code: &str, rule_state: &BTreeMap<String, bool>) -> Value {
+fn preview_of(code: &str, rule_state: &BTreeMap<String, bool>, uppercase: bool) -> Value {
     let bounded: String = code.chars().take(engine::MAX_CODE).collect();
     let enabled = |name: &str| rule_state.get(name).copied().unwrap_or(true);
     let (resolved, _) = label::serial_of(&bounded);
     let (parsed, rule) = parse::apply(&resolved, &enabled);
+    let parsed = match (rule, uppercase) {
+        (Some(_), true) => Cow::Owned(parsed.to_uppercase()),
+        _ => parsed,
+    };
     let text = printable_only(&parsed);
     json!({
         "input": bounded,
@@ -378,8 +399,11 @@ fn preview_of(code: &str, rule_state: &BTreeMap<String, bool>) -> Value {
 /// 主开关关着的时候也该能验证规则本身;但每条规则自己的小开关照旧生效。不投递任何东西。
 #[tauri::command]
 fn parse_preview(state: State<'_, Arc<Runtime>>, code: String) -> Value {
-    let rule_state = { state.cfg.cfg.lock().unwrap().parse_rule_state.clone() };
-    preview_of(&code, &rule_state)
+    let (rule_state, uppercase) = {
+        let cfg = state.cfg.cfg.lock().unwrap();
+        (cfg.parse_rule_state.clone(), cfg.parse_uppercase)
+    };
+    preview_of(&code, &rule_state, uppercase)
 }
 
 #[tauri::command]
@@ -520,17 +544,30 @@ mod tests {
     #[test]
     fn preview_decodes_a_label_before_rules_see_it() {
         let cipher = label::encrypt("S:SN42|P:9|M:x", label::DEFAULT_KEY);
-        let out = preview_of(&cipher, &BTreeMap::new());
+        let out = preview_of(&cipher, &BTreeMap::new(), true);
         assert_eq!(out["output"].as_str().unwrap(), "SN42");
         assert!(out["rule"].is_null(), "no rule is baked in yet");
     }
 
     #[test]
     fn preview_leaves_ordinary_codes_alone() {
-        let out = preview_of("https://xcz.me/p?id=7&t=2", &BTreeMap::new());
+        let out = preview_of("https://xcz.me/p?id=7&t=2", &BTreeMap::new(), true);
         assert_eq!(out["output"].as_str().unwrap(), "https://xcz.me/p?id=7&t=2");
         assert_eq!(out["changed"], serde_json::json!(false));
         assert!(out["rule"].is_null());
+    }
+
+    /// 大写开关只作用于规则命中的输出;没命中的原样打出不受它影响。
+    #[test]
+    fn uppercase_switch_touches_only_rule_hits() {
+        let on = preview_of("5cd5446qf2,bm7t0pa#ab2", &BTreeMap::new(), true);
+        assert_eq!(on["output"].as_str().unwrap(), "5CD5446QF2");
+        let off = preview_of("5cd5446qf2,bm7t0pa#ab2", &BTreeMap::new(), false);
+        assert_eq!(off["output"].as_str().unwrap(), "5cd5446qf2");
+
+        let passthrough = preview_of("abc,def", &BTreeMap::new(), true);
+        assert_eq!(passthrough["output"].as_str().unwrap(), "abc,def");
+        assert!(passthrough["rule"].is_null());
     }
 
     #[test]

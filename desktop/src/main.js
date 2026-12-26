@@ -71,6 +71,8 @@ function renderLast(last, delivery) {
 
 function renderParse(st) {
   if (document.activeElement !== $("f-parse")) $("f-parse").checked = !!st.parse_enabled;
+  // 缺省视为开:和 Rust 侧 defaults() 的 parse_uppercase = true 对齐
+  if (document.activeElement !== $("f-upper")) $("f-upper").checked = st.parse_uppercase !== false;
   const rules = st.parse_rules || [];
   const state = st.parse_rule_state || {};
   $("rule-count").textContent = rules.length;
@@ -135,7 +137,11 @@ async function pushParse() {
     name: el.dataset.rule,
     enabled: el.checked,
   }));
-  await invoke("set_parse", { enabled: $("f-parse").checked, rules });
+  await invoke("set_parse", {
+    enabled: $("f-parse").checked,
+    rules,
+    uppercase: $("f-upper").checked,
+  });
   refresh();
 }
 
@@ -181,6 +187,7 @@ function bind() {
   $("f-typing").addEventListener("change", pushFlags);
   $("f-enter").addEventListener("change", pushFlags);
   $("f-parse").addEventListener("change", pushParse);
+  $("f-upper").addEventListener("change", pushParse);
   $("rule-list").addEventListener("change", (event) => {
     if (event.target.closest("input[data-rule]")) pushParse();
   });

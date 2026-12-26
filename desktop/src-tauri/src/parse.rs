@@ -23,15 +23,15 @@ pub struct Rule {
 pub static RULES: &[Rule] = &[Rule {
     // 惠普资产标签的 DataMatrix:第一段是序列号,第二段是机型 SKU(7 位 + # + 3 位),
     // 后面还有尾段。SKU 的形状是"这是惠普标签"的判据 —— 光"带逗号"会把别的码也截断。
-    // 大小写敏感:小写 SKU 不命中,宁可原样打出也不要截错。
+    // 不分大小写;命中的输出是否转大写由界面开关决定(默认开)。
     name: "惠普（HP）序列号解析",
-    pattern: r"^([^,]+),([A-Z0-9]{7}#[A-Z0-9]{3})(,.*)?$",
+    pattern: r"(?i)^([^,]+),([A-Za-z0-9]{7}#[A-Za-z0-9]{3})(,.*)?$",
     replacement: "$1",
 },
     // 联想笔记本标签上的服务链接:官方说 S/N 主机编号以 PF/R3/R0/S1 等开头、共 8 位,
     // 所以取 s= 后面那 8 位;下划线后面的 10 位不是序列号,不取。
     // 域名判定只要求出现 lenovo 字母。大小写一律不收窄:标签上偶尔出现小写,
-    // 这种兜底比漏命中好;打进窗口的内容保留扫到的原样,不强行转大写。
+    // 这种兜底比漏命中好。解析层保留扫到的原样,是否转大写由界面开关决定。
     Rule {
         name: "联想乐享服务二维码解析",
         pattern: r"(?i)^.*lenovo.*s=([A-Za-z0-9]{8}).*$",
@@ -242,14 +242,21 @@ mod tests {
         assert_eq!(hit, Some("惠普（HP）序列号解析"));
     }
 
-    /// SKU 形状差一点就不命中:长度、大小写都算。宁可原样打出,不要截错。
+    /// 惠普也收小写:SKU 小写照样命中((?i) 放开了大小写)。
+    #[test]
+    fn the_hp_rule_accepts_lowercase_sku() {
+        let (out, hit) = run(RULES, "5CD5446QF2,bm7t0pa#ab2,16-am0000TX");
+        assert_eq!(out, "5CD5446QF2");
+        assert_eq!(hit, Some("惠普（HP）序列号解析"));
+    }
+
+    /// SKU 形状差一点就不命中:长度算,大小写不算。宁可原样打出,不要截错。
     #[test]
     fn near_miss_sku_shapes_do_not_hit() {
         for code in [
             "5CD5446QF2,ABC#AB2",          // SKU 前段太短
             "5CD5446QF2,BM7T0PA#AB",       // 后段太短
             "5CD5446QF2,BM7T0PA#AB23",     // 后段太长
-            "5CD5446QF2,bm7t0pa#ab2",      // 小写
             "5CD5446QF2,BM7T0PA-AB2",      // 没有 #
             "X,Y,BM7T0PA#AB2",             // SKU 不在第二段
         ] {

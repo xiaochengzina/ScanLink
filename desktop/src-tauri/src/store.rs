@@ -26,6 +26,13 @@ pub struct Config {
     /// 每条规则自己的小开关,按规则名存。缺省视为开;名字对不上的条目忽略。
     #[serde(default)]
     pub parse_rule_state: BTreeMap<String, bool>,
+    /// 规则命中的输出是否强制大写。老配置缺这一项时按开处理,和 defaults() 一致。
+    #[serde(default = "parse_uppercase_on")]
+    pub parse_uppercase: bool,
+}
+
+fn parse_uppercase_on() -> bool {
+    true
 }
 
 fn env_first(keys: &[&str], fallback: &str) -> PathBuf {
@@ -63,6 +70,7 @@ pub fn defaults() -> Config {
         focus_whitelist: Vec::new(),
         parse_enabled: false,
         parse_rule_state: BTreeMap::new(),
+        parse_uppercase: true,
     }
 }
 
