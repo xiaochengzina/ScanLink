@@ -761,6 +761,9 @@ class MainActivity : AppCompatActivity() {
         holdRing.bringToFront()
         val animator = ValueAnimator.ofFloat(0f, 1f)
         animator.duration = gunHoldMs.toLong()
+        // Linear in both directions: the sweep speed is the same growing and shrinking, and the
+        // ring reads as a steady timer instead of easing in and out.
+        animator.interpolator = LinearInterpolator()
         animator.addUpdateListener { holdRing.progress = it.animatedValue as Float }
         animator.addListener(object : AnimatorListenerAdapter() {
             private var cancelled = false

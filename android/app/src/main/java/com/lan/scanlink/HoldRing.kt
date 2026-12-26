@@ -54,20 +54,25 @@ class HoldRing @JvmOverloads constructor(
     private val measure = PathMeasure()
     private var lapLength = 0f
 
-    override fun onDraw(canvas: Canvas) {
-        if (width <= 0 || height <= 0) return
-        // Centre the wide stroke on the margin: half the stroke reaches the panel edge, the other
-        // half reaches the preview, so the band fills the dark border exactly.
-        val inset = strokePx / 2f
-        val left = inset
-        val top = inset
-        val right = width - inset
-        val bottom = height - inset
-        val rad = (cornerPx - inset).coerceAtLeast(0f)
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0 && h > 0) buildGeometry()
+    }
 
-        buildLapPath(left, top, right, bottom, rad)
+    /** Centre the wide stroke on the margin: half the stroke reaches the panel edge, the other
+     *  half reaches the preview, so the band fills the dark border exactly. Cached because the
+     *  animator redraws every frame - rebuilding the contour and measure per frame only adds
+     *  garbage to collect. */
+    private fun buildGeometry() {
+        val inset = strokePx / 2f
+        buildLapPath(inset, inset, width - inset, height - inset, (cornerPx - inset).coerceAtLeast(0f))
         measure.setPath(path, false)
         lapLength = measure.length
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
+        if (lapLength <= 0f) buildGeometry()
 
         canvas.drawPath(path, trackPaint)
         when {
