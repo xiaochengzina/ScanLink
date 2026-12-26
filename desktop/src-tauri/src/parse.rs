@@ -24,7 +24,7 @@ pub static RULES: &[Rule] = &[Rule {
     // 惠普资产标签的 DataMatrix:第一段是序列号,第二段是机型 SKU(7 位 + # + 3 位),
     // 后面还有尾段。SKU 的形状是"这是惠普标签"的判据 —— 光"带逗号"会把别的码也截断。
     // 不分大小写;命中的输出是否转大写由界面开关决定(默认开)。
-    name: "惠普（HP）序列号解析",
+    name: "惠普D壳 DataMatrix 解析",
     pattern: r"(?i)^([^,]+),([A-Za-z0-9]{7}#[A-Za-z0-9]{3})(,.*)?$",
     replacement: "$1",
 },
@@ -33,7 +33,7 @@ pub static RULES: &[Rule] = &[Rule {
     // 域名判定只要求出现 lenovo 字母。大小写一律不收窄:标签上偶尔出现小写,
     // 这种兜底比漏命中好。解析层保留扫到的原样,是否转大写由界面开关决定。
     Rule {
-        name: "联想乐享服务二维码解析",
+        name: "联想C壳 乐享服务二维码 解析",
         pattern: r"(?i)^.*lenovo.*s=([A-Za-z0-9]{8}).*$",
         replacement: "$1",
     },
@@ -186,12 +186,12 @@ mod tests {
     fn the_hp_rule_takes_the_first_field_only() {
         let (out, hit) = run(RULES, "5CD5446QF2,BM7T0PA#AB2,16-am0000TX");
         assert_eq!(out, "5CD5446QF2");
-        assert_eq!(hit, Some("惠普（HP）序列号解析"));
+        assert_eq!(hit, Some("惠普D壳 DataMatrix 解析"));
 
         // SKU 在、没有尾段:照样只取序列号
         let (out, hit) = run(RULES, "5CD5446QF2,BM7T0PA#AB2");
         assert_eq!(out, "5CD5446QF2");
-        assert_eq!(hit, Some("惠普（HP）序列号解析"));
+        assert_eq!(hit, Some("惠普D壳 DataMatrix 解析"));
 
         // 带逗号但不是惠普标签:不命中,原样打出
         let (out, hit) = run(RULES, "ABC,DEF");
@@ -214,7 +214,7 @@ mod tests {
     fn the_lenovo_rule_takes_the_eight_char_serial_after_s() {
         let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=PF4JHL27_1YGJ9UM9LS");
         assert_eq!(out, "PF4JHL27");
-        assert_eq!(hit, Some("联想乐享服务二维码解析"));
+        assert_eq!(hit, Some("联想C壳 乐享服务二维码 解析"));
 
         // 没有 s= 的普通 URL 不命中
         let (out, hit) = run(RULES, "https://example.com/page?a=1");
@@ -234,21 +234,21 @@ mod tests {
         // 域名大小写不影响判定
         let (out, hit) = run(RULES, "HTTP://WX.LENOVO.CN/s=PF4JHL27_1YGJ9UM9LS");
         assert_eq!(out, "PF4JHL27");
-        assert_eq!(hit, Some("联想乐享服务二维码解析"));
+        assert_eq!(hit, Some("联想C壳 乐享服务二维码 解析"));
 
         // 序列号里出现小写也收(兜底);输出保留扫到的原样,不转大写
         let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=PF4jhL27_1YGJ9UM9LS");
         assert_eq!(out, "PF4jhL27");
-        assert_eq!(hit, Some("联想乐享服务二维码解析"));
+        assert_eq!(hit, Some("联想C壳 乐享服务二维码 解析"));
 
         let (out, hit) = run(RULES, "http://wx.lenovo.cn/s=pf4jhl27_1ygj9um9ls");
         assert_eq!(out, "pf4jhl27");
-        assert_eq!(hit, Some("联想乐享服务二维码解析"));
+        assert_eq!(hit, Some("联想C壳 乐享服务二维码 解析"));
 
         // 两条规则互不抢:惠普那条要逗号,联想这条要 s=
         let (out, hit) = run(RULES, "5CD5446QF2,BM7T0PA#AB2,16-am0000TX");
         assert_eq!(out, "5CD5446QF2");
-        assert_eq!(hit, Some("惠普（HP）序列号解析"));
+        assert_eq!(hit, Some("惠普D壳 DataMatrix 解析"));
     }
 
     /// 使用方给的第三条规则:小写/数字前缀后面那 8 位大写开头的段是序列号。
@@ -288,7 +288,7 @@ mod tests {
     fn the_hp_rule_accepts_lowercase_sku() {
         let (out, hit) = run(RULES, "5CD5446QF2,bm7t0pa#ab2,16-am0000TX");
         assert_eq!(out, "5CD5446QF2");
-        assert_eq!(hit, Some("惠普（HP）序列号解析"));
+        assert_eq!(hit, Some("惠普D壳 DataMatrix 解析"));
     }
 
     /// SKU 形状差一点就不命中:长度算,大小写不算。宁可原样打出,不要截错。
