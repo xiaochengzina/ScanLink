@@ -108,10 +108,13 @@ fn apply_with<'a>(
     text: &'a str,
     enabled: &dyn Fn(&str) -> bool,
 ) -> (Cow<'a, str>, Option<&'static str>) {
+    // 头尾空格不参与判定:扫到的码可能带空白,规则只认内容本身。
+    // 只影响判定,未命中仍原样返回扫到的原文(含空格)。
+    let trimmed = text.trim();
     for entry in compiled.iter().filter(|entry| enabled(entry.name)) {
-        let replaced = entry.re.replace(text, entry.replacement);
+        let replaced = entry.re.replace(trimmed, entry.replacement);
         // 没命中,和命中了但结果一样,对使用方是同一件事:内容没被改写。
-        if replaced.as_ref() == text {
+        if replaced.as_ref() == trimmed {
             continue;
         }
         if replaced.is_empty() {
@@ -415,6 +418,36 @@ mod tests {
             assert_eq!(out, code, "must pass through untouched: {code}");
             assert_eq!(hit, None, "must not claim a hit for: {code}");
         }
+    }
+
+    /// 头尾空格不参与判定:两头锚定的规则(解析1/解析2)带空白照样命中;
+    /// 华硕尾空格、惠普前导空格也顺带修好。未命中仍原样打出(含空格)。
+    #[test]
+    fn leading_and_trailing_whitespace_does_not_break_the_rules() {
+        // 解析1:小写前缀 + 8 位大写序列号,两头带空格
+        let (out, hit) = run(RULES, " ab12cd34EF12GH348001 ");
+        assert_eq!(out, "EF12GH34");
+        assert_eq!(hit, Some("联想D壳 二维码 解析1"));
+
+        // 解析2:SN(8)+MO(12),尾随换行也收
+        let (out, hit) = run(RULES, " MP2QBFG2MPNXB4A2106T\n");
+        assert_eq!(out, "MP2QBFG2");
+        assert_eq!(hit, Some("联想D壳 二维码 解析2"));
+
+        // 华硕:尾空格不再挡命中
+        let (out, hit) = run(RULES, "https://qs.asus.com/A1B2C3D4E5F6G7H8 ");
+        assert_eq!(out, "A1B2C3D4E5F6G7H8");
+        assert_eq!(hit, Some("华硕C壳/D壳 二维码 解析"));
+
+        // 惠普:前导空格不再被捕获进输出
+        let (out, hit) = run(RULES, " AB1234567X,CD12345#AB2");
+        assert_eq!(out, "AB1234567X");
+        assert_eq!(hit, Some("惠普D壳 DataMatrix 解析"));
+
+        // 只有空白:没有规则命中,原样打出
+        let (out, hit) = run(RULES, "   ");
+        assert_eq!(out, "   ");
+        assert_eq!(hit, None);
     }
 
     /// 每条规则自己的小开关:停用的那条不参与,下一条照常顶上。
